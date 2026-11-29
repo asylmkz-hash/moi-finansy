@@ -862,14 +862,17 @@ try {
 async function decodeRemont(raw) {
   const s = String(raw || "").trim().replace(/^[\s\S]*remont=/, "").replace(/^REMONT:/i, "").replace(/\s+/g, "");
   if (!/^[zj][A-Za-z0-9_\-]+$/.test(s)) throw new Error("Это не код из «Ремонт — учёт».");
-  const bin = Uint8Array.from(atob(s.slice(1).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-  let txt;
-  if (s[0] === "z") {
-    const ds = new DecompressionStream("gzip"), w = ds.writable.getWriter();
-    w.write(bin); w.close();
-    txt = await new Response(ds.readable).text();
-  } else txt = new TextDecoder().decode(bin);
-  const d = JSON.parse(txt);
+  let d;
+  try {
+    const bin = Uint8Array.from(atob(s.slice(1).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    let txt;
+    if (s[0] === "z") {
+      const ds = new DecompressionStream("gzip"), w = ds.writable.getWriter();
+      w.write(bin).catch(() => {}); w.close().catch(() => {});
+      txt = await new Response(ds.readable).text();
+    } else txt = new TextDecoder().decode(bin);
+    d = JSON.parse(txt);
+  } catch (e) { throw new Error("Код повреждён или скопирован не полностью — скопируйте его заново."); }
   if (!d || d.src !== "remont" || !Array.isArray(d.exp)) throw new Error("Это не данные «Ремонт — учёт».");
   return d;
 }
@@ -2116,7 +2119,7 @@ async function start() {
       if (hz === "short") {
         if (t.debt > 0) L.push(["📉 Снизить долги", { kind: "debts" }]);
         L.push(["💰 Подушка безопасности", { kind: "money" }]);
-        S.data.liabilities.slice(0, 2).forEach((l) => L.push([`💳 Погасить «${l.name}»`, { kind: "liab", ref: l.id, target: 0 }]));
+        S.data.liabilities.slice(0, 2).forEach((l) => L.push([`💳 Погасить «${l.name}» · ${fmtMoney(l.balance, l.currency, 0)}`, { kind: "liab", ref: l.id, target: 0 }]));
       } else if (hz === "mid") {
         L.push(["📈 Увеличить активы", { kind: "assets" }], ["🏠 Больше недвижимости", { kind: "acat", ref: "realty" }]);
         if (t.debt > 0) L.push(["📉 Закрыть все долги", { kind: "debts", target: 0 }]);
