@@ -852,7 +852,7 @@ const TARGET_KINDS = {
 };
 const HORIZONS = [["short", "Краткосрочный план", "до 1 года"], ["mid", "Среднесрочный план", "от 1 до 5 лет"], ["long", "Долгосрочный план", "больше 5 лет"]];
 // связь с «Ремонт — учёт»: данные приходят в адресе после #remont= и сразу убираются из адреса
-const REMONT_APP = "https://claude.ai/artifact/TRBtsXUSGpTLsCNA2HX1i1";
+const REMONT_APP = "https://asylmkz-hash.github.io/remont/";
 let REMONT_IN = null;
 try {
   const m = location.hash.match(/remont=([A-Za-z0-9_\-]+)/);
@@ -1895,7 +1895,7 @@ async function start() {
       try { openRemontImport(await decodeRemont(ta.value)); } catch (er) { box.replaceChildren(h("div", { class: "err" }, er.message || "Код не подошёл")); }
     } },
       sheetHead("🏗️ Из «Ремонт — учёт»"),
-      h("p", { class: "muted small-text" }, "Откройте «Ремонт — учёт» → «Сводка» → «Отправить в «Мои финансы»» — расходы на ремонт откроются здесь сами. Если ссылка открылась не в этом приложении, нажмите там «Скопировать код» и вставьте его сюда."),
+      h("p", { class: "muted small-text" }, "Откройте «Ремонт — учёт» → «Сводка» → карточка «В «Мои финансы»» → «Отправить» — расходы на ремонт откроются здесь сами. Если ссылка открылась не в этом приложении, нажмите там «Код» и вставьте его сюда."),
       S.isAdmin && h("p", { class: "small-text", style: "margin:0 0 8px" }, h("a", { href: REMONT_APP, target: "_blank", rel: "noopener" }, "Открыть «Ремонт — учёт» ↗")),
       ta, box, h("button", { type: "submit", class: "block" }, "Загрузить"));
     const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
@@ -2016,8 +2016,9 @@ async function start() {
         h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, o.name), h("b", { class: "num" }, fmtMoney(o.paid, "KZT", 0))),
         h("div", { class: o.budget && o.paid > o.budget ? "bar over" : "bar" }, h("span", { style: `width:${o.budget ? Math.max(2, Math.min(100, o.paid / o.budget * 100)) : 100}%` })),
         h("div", { class: "muted small-text" }, o.budget ? `бюджет ${fmtMoney(o.budget, "KZT", 0)} · ${o.paid > o.budget ? "перерасход " + fmtMoney(o.paid - o.budget, "KZT", 0) : "осталось " + fmtMoney(o.budget - o.paid, "KZT", 0)}` : "бюджет не задан")))
-        : h("div", { class: "empty" }, "Расходы из «Ремонт — учёт» можно переносить сюда: откройте его и нажмите «Отправить в «Мои финансы»»."),
-      r && h("div", { class: "muted small-text", style: "margin-top:6px" }, `Данные «Ремонт — учёт» от ${fmtDay(ymd(new Date(r.at || Date.now())))}`));
+        : h("div", { class: "empty" }, "Расходы из «Ремонт — учёт» можно переносить сюда: откройте его, «Сводка» → карточка «В «Мои финансы»» → «Отправить»."),
+      r && h("div", { class: "muted small-text", style: "margin-top:6px" }, `Данные «Ремонт — учёт» от ${fmtDay(ymd(new Date(r.at || Date.now())))}`),
+      S.isAdmin && h("p", { class: "small-text", style: "margin:6px 0 0" }, h("a", { href: REMONT_APP, target: "_blank", rel: "noopener" }, "Открыть «Ремонт — учёт» ↗")));
   }
 
   // ---------- вкладка «План» ----------
