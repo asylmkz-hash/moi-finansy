@@ -158,7 +158,7 @@
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 24px); background: #14201f; color: #fff; border-radius: 12px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; z-index: 40; box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 15px; }
   .toast button { background: none; color: #8fe0c0; padding: 4px 6px; font-size: 15px; }
   nav button .i { display: block; font-size: 21px; line-height: 1.1; margin-bottom: 2px; }
-  nav button { padding: 8px 2px 10px; }
+  nav button { padding: 8px 1px 10px; font-size: 11px; }
   button.small { padding: 9px 14px; }
   html.big body { zoom: 1.15; }
   .tile .e.letter { width: 30px; height: 30px; border-radius: 50%; background: var(--brand-2); color: #fff; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
@@ -196,12 +196,12 @@ const SEC_TYPES = { stock: "Акции", bond: "Облигации", etf: "Фо�
 // категории, где стоимость = количество × цена за единицу
 const UNIT_CATS = { animals: ["count", "unitValue"], securities: ["qty", "price"] };
 const LIAB_KINDS = { mortgage: "Ипотека", loan: "Кредит", installment: "Рассрочка", credit_card: "Кредитная карта", personal: "Долг человеку", other: "Другое" };
-const EXP_CATS = ["Продукты", "Кафе и рестораны", "Транспорт", "Авто", "Жильё и коммуналка", "Связь и интернет", "Здоровье", "Одежда и обувь", "Дети", "Образование", "Развлечения", "Подарки", "Путешествия", "Красота и уход", "Дом и ремонт", "Животные", "Кредиты и проценты", "Налоги и сборы", "Садака и помощь", "Другое"];
+const EXP_CATS = ["Продукты", "Кафе и рестораны", "Транспорт", "Авто", "Жильё и коммуналка", "Связь и интернет", "Здоровье", "Одежда и обувь", "Дети", "Образование", "Развлечения", "Подарки", "Путешествия", "Красота и уход", "Дом и ремонт", "Ремонт квартир", "Животные", "Кредиты и проценты", "Налоги и сборы", "Садака и помощь", "Другое"];
 const INC_CATS = ["Зарплата", "Бизнес", "Аренда", "Продажа", "Проценты и дивиденды", "Подарки", "Возврат долга", "Другое"];
 const ICONS = {
   "Продукты": "🛒", "Кафе и рестораны": "🍽️", "Транспорт": "🚕", "Авто": "🚗", "Жильё и коммуналка": "🏠", "Связь и интернет": "📱",
   "Здоровье": "💊", "Одежда и обувь": "👕", "Дети": "🧸", "Образование": "📚", "Развлечения": "🎬", "Подарки": "🎁", "Путешествия": "✈️",
-  "Красота и уход": "💇", "Дом и ремонт": "🔨", "Животные": "🐎", "Кредиты и проценты": "🏦", "Налоги и сборы": "🧾", "Садака и помощь": "🤲",
+  "Красота и уход": "💇", "Дом и ремонт": "🔨", "Ремонт квартир": "🏗️", "Возврат за ремонт": "↩️", "Животные": "🐎", "Кредиты и проценты": "🏦", "Налоги и сборы": "🧾", "Садака и помощь": "🤲",
   "Зарплата": "💼", "Бизнес": "📈", "Аренда": "🔑", "Продажа": "🤝", "Проценты и дивиденды": "💹", "Возврат долга": "↩️", "Перевод": "🔁", "Без категории": "❓", "Другое": "•"
 };
 // значки для своих категорий по смыслу названия
@@ -827,6 +827,52 @@ function normTicker(t, m) {
   else s = s.toUpperCase();
   return /^[A-Za-z0-9.\-=^_]{1,20}$/.test(s) ? s : "";
 }
+// ---------- периоды планирования: план составляется до начала периода ----------
+const monthId = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+const dayWord = (s) => { if (!s) return ""; const d = parseYmd(s); return `${d.getDate()} ${MONTHS_G[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : ""}`; };
+function planInfo(id) {
+  const y = +id.slice(0, 4), thisYear = new Date().getFullYear();
+  if (id.length === 4) return { id, kind: "year", from: `${y}-01-01`, to: `${y}-12-31`, deadline: `${y - 1}-12-31`, label: `${y} год`, title: `План на ${y} год` };
+  const m = +id.slice(5, 7) - 1;
+  return { id, kind: "month", from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)), deadline: ymd(new Date(y, m, 0)), label: `${MONTHS[m]} ${y}`,
+    title: `План на ${MONTHS[m].toLowerCase()}${y !== thisYear ? " " + y : ""}` };
+}
+function shiftPlanId(id, n) {
+  if (id.length === 4) return String(+id + n);
+  return monthId(new Date(+id.slice(0, 4), +id.slice(5, 7) - 1 + n, 1));
+}
+// цели по капиталу: [значок, название, куда движемся]
+const TARGET_KINDS = {
+  networth: ["💎", "Чистый капитал", "up"],
+  assets: ["📈", "Все активы", "up"],
+  money: ["💰", "Деньги на счетах", "up"],
+  acat: ["🏠", "Вид имущества", "up"],
+  debts: ["📉", "Все долги", "down"],
+  liab: ["💳", "Один долг", "down"]
+};
+const HORIZONS = [["short", "Краткосрочный план", "до 1 года"], ["mid", "Среднесрочный план", "от 1 до 5 лет"], ["long", "Долгосрочный план", "больше 5 лет"]];
+// связь с «Ремонт — учёт»: данные приходят в адресе после #remont= и сразу убираются из адреса
+const REMONT_APP = "https://claude.ai/artifact/TRBtsXUSGpTLsCNA2HX1i1";
+let REMONT_IN = null;
+try {
+  const m = location.hash.match(/remont=([A-Za-z0-9_\-]+)/);
+  if (m) { REMONT_IN = m[1]; history.replaceState(null, "", location.pathname + location.search); sessionStorage.setItem("mf_remont", m[1]); }
+  else REMONT_IN = sessionStorage.getItem("mf_remont");
+} catch (e) { /* без связи */ }
+async function decodeRemont(raw) {
+  const s = String(raw || "").trim().replace(/^[\s\S]*remont=/, "").replace(/^REMONT:/i, "").replace(/\s+/g, "");
+  if (!/^[zj][A-Za-z0-9_\-]+$/.test(s)) throw new Error("Это не код из «Ремонт — учёт».");
+  const bin = Uint8Array.from(atob(s.slice(1).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  let txt;
+  if (s[0] === "z") {
+    const ds = new DecompressionStream("gzip"), w = ds.writable.getWriter();
+    w.write(bin); w.close();
+    txt = await new Response(ds.readable).text();
+  } else txt = new TextDecoder().decode(bin);
+  const d = JSON.parse(txt);
+  if (!d || d.src !== "remont" || !Array.isArray(d.exp)) throw new Error("Это не данные «Ремонт — учёт».");
+  return d;
+}
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
@@ -914,6 +960,7 @@ async function start() {
     user: null, profile: null, isAdmin: false, tab: "home", users: [], audit: [], msg: null, armed: null,
     viewUid: null, viewProfile: null, data: { accounts: [], assets: [], liabilities: [], goals: [] }, loaded: {}, dataErr: null,
     tx: [], budget: {}, archive: {}, capTab: "assets", moreTab: "profile", txFilter: "expense", txShow: 60,
+    plans: {}, targets: [], remont: null, planTab: "budget", planKind: "month", planSel: null,
     rep: { kind: "month", anchor: today(), from: ymd(new Date(new Date().getFullYear(), 0, 1)), to: today() }
   });
   // операции слушаем с 1 января прошлого года; более ранние подгружаются по запросу
@@ -1001,6 +1048,18 @@ async function start() {
     dataUnsubs.push(F.onSnapshot(F.doc(db, "users", uid, "settings", "budget"), (d) => {
       S.budget = (d.exists && d.exists() ? d.data() : null) || {};
       render();
+    }, () => {}));
+    S.plans = {}; S.targets = []; S.remont = null; S.planSel = null;
+    dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, "plans"), (q) => {
+      S.plans = {}; q.docs.forEach((d) => { S.plans[d.id] = { id: d.id, ...d.data() }; });
+      S.loaded.plans = true; render();
+    }, () => { S.loaded.plans = true; render(); }));
+    dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, "targets"), (q) => {
+      S.targets = q.docs.map((d) => ({ id: d.id, ...d.data() }));
+      S.loaded.targets = true; render();
+    }, () => { S.loaded.targets = true; render(); }));
+    dataUnsubs.push(F.onSnapshot(F.doc(db, "users", uid, "settings", "remont"), (d) => {
+      S.remont = (d.exists && d.exists() ? d.data() : null) || null; render();
     }, () => {}));
     for (const sec of ["accounts", "assets", "liabilities", "goals"]) {
       dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, sec), (q) => {
@@ -1106,22 +1165,26 @@ async function start() {
   }
 
   // ---------- операции ----------
+  // что меняет операция: [id, сумма, раздел] — остаток счёта, а ремонт квартиры ещё и её стоимость
   function txEffects(t) {
-    if (!t || t.noBal) return [];
-    if (t.type === "expense" && t.accountId) return [[t.accountId, -(t.amount || 0)]];
-    if (t.type === "income" && t.accountId) return [[t.accountId, t.amount || 0]];
-    if (t.type === "transfer") {
-      const out = [];
-      if (t.accountId) out.push([t.accountId, -(t.amount || 0)]);
-      if (t.toAccountId) out.push([t.toAccountId, t.toAmount != null ? t.toAmount : (t.amount || 0)]);
-      return out;
+    if (!t) return [];
+    const out = [];
+    if (!t.noBal) {
+      if (t.type === "expense" && t.accountId) out.push([t.accountId, -(t.amount || 0)]);
+      else if (t.type === "income" && t.accountId) out.push([t.accountId, t.amount || 0]);
+      else if (t.type === "transfer") {
+        if (t.accountId) out.push([t.accountId, -(t.amount || 0)]);
+        if (t.toAccountId) out.push([t.toAccountId, t.toAmount != null ? t.toAmount : (t.amount || 0)]);
+      }
     }
-    return [];
+    if (t.type === "expense" && t.assetId) out.push([t.assetId, t.assetAmount != null ? t.assetAmount : (t.amount || 0), "assets"]);
+    return out;
   }
   function applyEffects(batch, effects, sign) {
-    for (const [accId, delta] of effects) {
-      if (!delta || !S.data.accounts.some((a) => a.id === accId)) continue;
-      batch.update(F.doc(db, "users", S.viewUid, "accounts", accId), { balance: F.increment(sign * delta), updatedAt: F.serverTimestamp() });
+    for (const [id, delta, sec] of effects) {
+      const section = sec || "accounts";
+      if (!delta || !S.data[section].some((a) => a.id === id)) continue;
+      batch.update(F.doc(db, "users", S.viewUid, section, id), { [section === "assets" ? "value" : "balance"]: F.increment(sign * delta), updatedAt: F.serverTimestamp() });
     }
   }
   // изменение сразу видно в приложении (и без интернета), на сервер уходит в фоне: { id, done }
@@ -1241,6 +1304,14 @@ async function start() {
             h("span", { class: "e" }, "＋"), h("span", {}, "Своя")));
         body.append(h("label", {}, d.type === "expense" ? "На что потратили? *" : "Откуда деньги? *"), tiles);
         if (customCat) { el.newCat = h("input", { type: "text", placeholder: "Название категории", value: d.category || "", style: "margin-top:8px" }); body.append(el.newCat); }
+        const flats = S.data.assets.filter((a) => a.category === "realty");
+        if (d.type === "expense" && d.category === "Ремонт квартир" && flats.length) {
+          body.append(h("label", {}, "Это ремонт какой квартиры?"),
+            h("div", { class: "chips pick" },
+              h("button", { type: "button", class: "chip" + (!d.assetId ? " on" : ""), onclick: redraw(() => { d.assetId = null; }) }, "Просто расход"),
+              flats.map((a) => h("button", { type: "button", class: "chip" + (d.assetId === a.id ? " on" : ""), onclick: redraw(() => { d.assetId = a.id; }) }, a.name))),
+            h("div", { class: "hint" }, d.assetId ? "Стоимость квартиры в активах вырастет на эту сумму — капитал не уменьшится" : "Выберите квартиру — ремонт добавится к её стоимости"));
+        }
         if (S.data.accounts.length) {
           body.append(h("label", {}, d.type === "expense" ? "С какого счёта?" : "На какой счёт?"),
             h("div", { class: "chips pick" },
@@ -1286,6 +1357,9 @@ async function start() {
       } else {
         if (!d.category) return say("err", d.type === "expense" ? "Выберите, на что потратили." : "Выберите, откуда деньги.");
         Object.assign(data, { category: d.category, accountId: d.accountId || null, toAccountId: null, toAmount: null });
+        const flat = d.type === "expense" && d.category === "Ремонт квартир" && d.assetId && S.data.assets.find((a) => a.id === d.assetId);
+        if (flat) { data.assetId = flat.id; data.assetAmount = Math.round((convert(d.amount, d.currency, flat.currency || d.currency) ?? d.amount) * 100) / 100; }
+        else if (item && item.assetId) { data.assetId = null; data.assetAmount = null; }
       }
       if (item && item.noBal) data.noBal = true;
       let res;
@@ -1482,6 +1556,592 @@ async function start() {
   }
 
 
+
+  // ---------- план доходов и расходов: месяц и год ----------
+  const planConv = (p, m) => Object.fromEntries(Object.entries(m || {}).map(([c, v]) => [c, convert(v, (p && p.currency) || baseCur(), baseCur()) ?? v]));
+  function planStatus(p, info) {
+    const t = today();
+    if (!p) return t <= info.deadline ? { cls: "pending", text: `Не составлен · срок до ${dayWord(info.deadline)}` } : { cls: "blocked", text: t <= info.to ? "Не составлен — период уже идёт" : "Плана не было" };
+    if (p.status === "approved") return { cls: p.onTime ? "active" : "pending", text: `${p.onTime ? "Утверждён вовремя" : "Утверждён с опозданием"} · ${dayWord(p.approvedAt)}${p.revisedAt ? " · изменён " + dayWord(p.revisedAt) : ""}` };
+    return t <= info.deadline ? { cls: "pending", text: `Черновик · утвердите до ${dayWord(info.deadline)}` } : { cls: "blocked", text: "Черновик — не утверждён до начала периода" };
+  }
+  const planOk = (id) => !!(S.plans[id] && S.plans[id].status === "approved");
+  function defaultPlanId(kind) {
+    const t = parseYmd(today());
+    if (kind === "year") { const next = String(t.getFullYear() + 1); return t.getMonth() === 11 && !planOk(next) ? next : String(t.getFullYear()); }
+    const cur = monthId(t), next = shiftPlanId(cur, 1);
+    return daysBetween(today(), planInfo(cur).to) <= 7 && !planOk(next) ? next : cur;
+  }
+  // напоминания: план на месяц — в последние 7 дней перед ним, план на год — в декабре
+  function planReminders() {
+    const t = parseYmd(today()), out = [];
+    const cur = monthId(t), next = shiftPlanId(cur, 1), left = daysBetween(today(), planInfo(cur).to);
+    if (left <= 7 && !planOk(next)) out.push({ id: next, text: `${planInfo(next).title}: ${S.plans[next] ? "утвердите" : "составьте"} до ${dayWord(planInfo(next).deadline)}`, left });
+    if (!S.plans[cur] && t.getDate() <= 10) out.push({ id: cur, text: `${planInfo(cur).title} не составлен`, late: true });
+    if (t.getMonth() === 11) {
+      const ny = String(t.getFullYear() + 1);
+      if (!planOk(ny)) out.push({ id: ny, text: `${planInfo(ny).title}: ${S.plans[ny] ? "утвердите" : "составьте"} до 31 декабря`, left: daysBetween(today(), `${t.getFullYear()}-12-31`) });
+    }
+    return out;
+  }
+  function planReminderCard() {
+    if (!S.loaded.plans || !S.viewUid) return null;
+    const rs = planReminders();
+    if (!rs.length) return null;
+    return h("div", { class: "card", style: "border-color:#f0d9a8;background:#fffaf0" },
+      rs.map((r) => h("div", { class: "row", style: "margin:4px 0" }, h("div", { class: "ico" }, r.late ? "⏰" : "📅"),
+        h("div", { class: "grow" }, h("b", {}, r.text), r.left != null && h("div", { class: "muted small-text" }, r.left === 1 ? "Остался последний день" : `Осталось ${r.left} ${plural(r.left, "день", "дня", "дней")}`)),
+        h("button", { class: "small", onclick: () => openPlanEditor(r.id) }, S.plans[r.id] ? "Открыть" : "Составить"))));
+  }
+  function approvePlan(id) {
+    const p = S.plans[id], info = planInfo(id);
+    if (!p) return openPlanEditor(id);
+    if (!Object.keys(p.expense || {}).length && !Object.keys(p.income || {}).length) return toast("Сначала заполните план");
+    const t = today();
+    background(F.updateDoc(F.doc(db, "users", S.viewUid, "plans", id), { status: "approved", approvedAt: t, onTime: t <= info.deadline, updatedAt: F.serverTimestamp() })
+      .then(() => logEdit("plans", id, "update", info.title + ": утверждён")), t <= info.deadline ? `✅ ${info.title} утверждён вовремя` : `${info.title} утверждён (с опозданием)`);
+  }
+  function openPlanEditor(id) {
+    const info = planInfo(id), base = baseCur(), p = S.plans[id] || null;
+    const vals = { expense: planConv(p, p && p.expense), income: planConv(p, p && p.income) };
+    // новый месячный план начинаем с прежних лимитов
+    if (!p && info.kind === "month" && S.budget && S.budget.limits) for (const [c, v] of Object.entries(S.budget.limits)) if (v > 0) vals.expense[c] = v;
+    let type = "expense";
+    const extra = { expense: [], income: [] };
+    const prevInfo = planInfo(shiftPlanId(id, -1));
+    const factOf = (from, to, tp) => { const l = txRange(from, to); return l ? Object.fromEntries(byCategory(l, tp)) : null; };
+    const prevFact = () => ({ expense: factOf(prevInfo.from, prevInfo.to, "expense"), income: factOf(prevInfo.from, prevInfo.to, "income") });
+    const box = h("div", {}), list = h("div", {}), segBox = h("div", {});
+    const totalsBox = h("div", { class: "row small-text", style: "flex-wrap:wrap;gap:4px 14px" });
+    const say = (t) => box.replaceChildren(t ? h("div", { class: "err" }, t) : "");
+    const inputs = {};
+    const order = { expense: null, income: null };
+    const rLeft = remontLeft();
+    function readInputs() { for (const [c, inp] of Object.entries(inputs)) { const v = parseNum(inp.value); vals[type][c] = v && v > 0 ? v : 0; } }
+    function drawTotals() {
+      const I = sum(Object.values(vals.income)), E = sum(Object.values(vals.expense));
+      totalsBox.replaceChildren(
+        h("span", {}, "Доходы ", h("b", { class: "num pos" }, fmtMoney(I, base, 0))),
+        h("span", {}, "Расходы ", h("b", { class: "num neg" }, fmtMoney(E, base, 0))),
+        h("span", {}, I - E >= 0 ? "Останется " : "Не хватает ", h("b", { class: "num" + (I - E < 0 ? " neg" : "") }, fmtMoney(Math.abs(I - E), base, 0))));
+    }
+    function drawSeg() {
+      segBox.replaceChildren(h("div", { class: "seg seg-big" }, [["expense", "➖ Расходы"], ["income", "➕ Доходы"]].map(([k, t]) =>
+        h("button", { type: "button", class: type === k ? "on" : "", onclick: () => { readInputs(); type = k; drawSeg(); drawList(); } }, t))));
+    }
+    function drawList(reorder) {
+      for (const k of Object.keys(inputs)) delete inputs[k];
+      const pf = prevFact()[type] || {};
+      if (!order[type] || reorder) {
+        const cats = [...new Set([...catList(type).filter((c) => c !== "Перевод"), ...Object.keys(vals[type])])];
+        order[type] = cats.sort((a, b) => ((vals[type][b] || 0) - (vals[type][a] || 0)) || ((pf[b] || 0) - (pf[a] || 0)));
+      }
+      const cats = [...order[type], ...extra[type].filter((c) => !order[type].includes(c))];
+      list.replaceChildren(...cats.map((c) => {
+        const inp = h("input", { type: "text", inputmode: "decimal", placeholder: "0", "aria-label": c, value: vals[type][c] ? fmtNum(vals[type][c]) : "", style: "padding:9px;text-align:right" });
+        inp.addEventListener("input", () => { const v = parseNum(inp.value); vals[type][c] = v && v > 0 ? v : 0; drawTotals(); });
+        inp.addEventListener("blur", () => { const v = parseNum(inp.value); if (v && !Number.isNaN(v)) inp.value = fmtNum(v); });
+        inputs[c] = inp;
+        const hint = h("div", { class: "muted small-text" }, pf[c] ? `в прошлом ${info.kind === "year" ? "году" : "месяце"}: ${fmtMoney(pf[c], base, 0)}` : "");
+        if (type === "expense" && c === "Ремонт квартир" && rLeft > 0) hint.append(`${pf[c] ? " · " : ""}по «Ремонт — учёт» осталось оплатить ${fmtMoney(rLeft, "KZT", 0)} `,
+          h("a", { href: "#", onclick: (e) => { e.preventDefault(); inp.value = fmtNum(Math.round(convert(rLeft, "KZT", base) ?? rLeft)); vals.expense[c] = parseNum(inp.value); drawTotals(); } }, "подставить"));
+        return h("div", { class: "row", style: "margin-top:8px" }, h("div", { class: "ico" }, catIcon(c) || "•"),
+          h("div", { class: "grow", style: "min-width:0" }, h("div", { class: "ellipsis" }, c), hint), h("div", { style: "width:130px;flex:none" }, inp));
+      }));
+    }
+    // быстрое заполнение
+    const div = (m, k) => Object.fromEntries(Object.entries(m || {}).map(([c, v]) => [c, v / k]));
+    const mul = (m, k) => Object.fromEntries(Object.entries(m || {}).map(([c, v]) => [c, v * k]));
+    function setVals(tp, m) { vals[tp] = {}; for (const [c, v] of Object.entries(m || {})) if (v > 0) vals[tp][c] = Math.round(v); }
+    function fill(kind) {
+      readInputs();
+      if (kind === "prev" || kind === "avg3" || kind === "avgx12") {
+        let from, to, k = 1;
+        if (kind === "prev") { from = prevInfo.from; to = prevInfo.to; }
+        else { const t = parseYmd(today()); const base0 = info.kind === "month" ? id : monthId(t); from = planInfo(shiftPlanId(base0, -3)).from; to = planInfo(shiftPlanId(base0, -1)).to; k = kind === "avg3" ? 3 : 3 / 12; }
+        const fe = factOf(from, to, "expense"), fi = factOf(from, to, "income");
+        if (!fe || !fi) return say("Операции за этот период ещё загружаются — нажмите ещё раз через пару секунд.");
+        if (!Object.keys(fe).length && !Object.keys(fi).length) return say("За этот период операций нет — заполните суммы вручную.");
+        setVals("expense", div(fe, k)); setVals("income", div(fi, k));
+      } else if (kind === "year12") {
+        const yp = S.plans[id.slice(0, 4)];
+        setVals("expense", div(planConv(yp, yp.expense), 12)); setVals("income", div(planConv(yp, yp.income), 12));
+      } else if (kind === "limits") setVals("expense", S.budget.limits);
+      else if (kind === "months") {
+        const me = {}, mi = {};
+        for (let m = 1; m <= 12; m++) {
+          const mp = S.plans[`${id}-${String(m).padStart(2, "0")}`]; if (!mp) continue;
+          for (const [c, v] of Object.entries(planConv(mp, mp.expense))) me[c] = (me[c] || 0) + v;
+          for (const [c, v] of Object.entries(planConv(mp, mp.income))) mi[c] = (mi[c] || 0) + v;
+        }
+        setVals("expense", me); setVals("income", mi);
+      }
+      say(null); drawList(true); drawTotals();
+    }
+    const hasMonths = info.kind === "year" && Array.from({ length: 12 }, (_, m) => S.plans[`${id}-${String(m + 1).padStart(2, "0")}`]).some(Boolean);
+    const quick = info.kind === "month"
+      ? [["prev", "Как в прошлом месяце"], ["avg3", "Среднее за 3 месяца"], S.plans[id.slice(0, 4)] && ["year12", "Годовой план ÷ 12"], S.budget && S.budget.limits && Object.keys(S.budget.limits).length && ["limits", "Из лимитов"]]
+      : [["prev", "Как в прошлом году"], ["avgx12", "Средний месяц × 12"], hasMonths && ["months", "Сумма месячных планов"]];
+    const newCat = h("input", { type: "text", placeholder: "Своя категория" });
+    const addCat = () => { const c = newCat.value.trim(); if (!c) return; readInputs(); if (!extra[type].includes(c) && !(order[type] || []).includes(c)) extra[type].push(c); newCat.value = ""; drawList(); };
+    function save(approve) {
+      readInputs();
+      const clean = (m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v > 0).map(([c, v]) => [c, Math.round(v * 100) / 100]));
+      const income = clean(vals.income), expense = clean(vals.expense);
+      if (approve && !Object.keys(income).length && !Object.keys(expense).length) return say("Заполните хотя бы одну сумму.");
+      const t = today();
+      const data = { kind: info.kind, period: id, currency: base, income, expense,
+        status: approve ? "approved" : (p && p.status) || "draft",
+        approvedAt: approve ? t : (p && p.approvedAt) || null,
+        onTime: approve ? t <= info.deadline : !!(p && p.onTime),
+        revisedAt: !approve && p && p.status === "approved" ? t : (p && p.revisedAt) || null,
+        createdAt: (p && p.createdAt) || F.serverTimestamp(), updatedAt: F.serverTimestamp(), updatedBy: S.user.uid };
+      background(F.setDoc(F.doc(db, "users", S.viewUid, "plans", id), data).then(() => logEdit("plans", id, "update", info.title)),
+        approve ? (data.onTime ? `✅ ${info.title} утверждён вовремя` : `${info.title} утверждён (с опозданием)`) : (p && p.status === "approved" ? "✓ План изменён" : "✓ Черновик сохранён"));
+    }
+    const st = planStatus(p, info);
+    const approved = p && p.status === "approved";
+    drawSeg(); drawList(); drawTotals();
+    const sheet = h("form", { class: "sheet tall", onsubmit: (e) => { e.preventDefault(); save(false); } },
+      h("div", { class: "sheet-head" }, h("h2", {}, info.title), h("button", { type: "button", class: "x", onclick: closeModal, "aria-label": "Закрыть" }, "×")),
+      h("div", { style: "margin-bottom:6px" }, h("span", { class: "badge " + st.cls }, st.text)),
+      h("p", { class: "muted small-text" }, `Сколько планируете получить и потратить${info.kind === "year" ? " за год" : " за месяц"}, в ${base}. План утверждается заранее — до ${dayWord(info.deadline)}, последнего дня перед началом периода. Потом приложение сравнит план с фактом.`),
+      segBox,
+      h("div", { class: "chips", style: "margin:8px 0 2px" }, quick.filter(Boolean).map(([k, t]) => h("button", { type: "button", class: "chip", onclick: () => fill(k) }, t))),
+      list,
+      h("div", { class: "row", style: "margin-top:10px;gap:8px" }, h("div", { class: "grow" }, newCat), h("button", { type: "button", class: "small ghost", onclick: addCat }, "+ Добавить")),
+      box,
+      h("div", { class: "sticky-foot" }, totalsBox,
+        h("div", { class: approved ? "" : "grid2", style: "margin-top:8px" },
+          h("button", { type: "submit", class: approved ? "block" : "ghost" }, approved ? "Сохранить изменения" : "Сохранить черновик"),
+          !approved && h("button", { type: "button", onclick: () => save(true) }, "✅ Утвердить"))));
+    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
+    modalRoot.replaceChildren(overlay);
+    document.body.style.overflow = "hidden";
+  }
+
+  // ---------- план по капиталу: рост активов и снижение долгов ----------
+  function targetNow(tg) {
+    const t = totals();
+    if (tg.kind === "networth") return t.net;
+    if (tg.kind === "assets") return t.assets;
+    if (tg.kind === "money") return t.money;
+    if (tg.kind === "debts") return t.debt;
+    if (tg.kind === "acat") return t.byCat[tg.ref] || 0;
+    if (tg.kind === "liab") { const l = S.data.liabilities.find((x) => x.id === tg.ref); return l ? (toBase(l.balance || 0, l.currency) || 0) : 0; }
+    return 0;
+  }
+  function targetName(tg) {
+    if (tg.name) return tg.name;
+    const kname = (TARGET_KINDS[tg.kind] || ["", "Цель"])[1];
+    if (tg.kind === "acat") return ASSET_CATS[tg.ref] || kname;
+    if (tg.kind === "liab") { const l = S.data.liabilities.find((x) => x.id === tg.ref); return l ? `Долг «${l.name}»` : "Долг (удалён)"; }
+    return kname;
+  }
+  function targetInfo(tg) {
+    const base = baseCur(), cur = tg.currency || base;
+    const now = targetNow(tg);
+    const target = convert(tg.target || 0, cur, base) ?? (tg.target || 0);
+    const start = convert(tg.startValue || 0, cur, base) ?? (tg.startValue || 0);
+    const up = (TARGET_KINDS[tg.kind] || [])[2] !== "down";
+    const done = up ? now >= target : now <= target;
+    const span = target - start;
+    const progress = done ? 1 : span ? Math.max(0, Math.min(1, (now - start) / span)) : 0;
+    const total = Math.max(1, daysBetween(tg.startDate || today(), tg.deadline) - 1);
+    const passed = Math.max(0, Math.min(total, daysBetween(tg.startDate || today(), today()) - 1));
+    const monthsLeft = monthsUntil(tg.deadline);
+    const perMonth = !done && monthsLeft > 0 ? (target - now) / monthsLeft : null;
+    const status = done ? "done" : monthsLeft === 0 ? "late" : progress + 0.05 >= passed / total ? "ok" : "behind";
+    const horizon = monthsLeft <= 12 ? "short" : monthsLeft <= 60 ? "mid" : "long";
+    return { now, target, start, up, done, progress, expected: passed / total, monthsLeft, perMonth, status, horizon };
+  }
+  const T_STATUS = { done: ["active", "достигнута 🎉"], ok: ["active", "в графике"], behind: ["pending", "отстаёт"], late: ["blocked", "срок прошёл"] };
+  function targetRow({ tg, i }) {
+    const base = baseCur();
+    const [ico] = TARGET_KINDS[tg.kind] || ["🎯"];
+    const st = T_STATUS[i.status];
+    return h("div", { class: "item tap", onclick: () => openTargetForm(tg) },
+      h("div", { class: "row" }, h("div", { class: "ico" }, ico),
+        h("div", { class: "grow", style: "min-width:0" },
+          h("div", { class: "row" }, h("div", { class: "grow ellipsis", style: "font-weight:600" }, targetName(tg)), h("span", { class: "badge " + st[0] }, st[1])),
+          h("div", { class: "bar" + (i.status === "behind" || i.status === "late" ? " warn" : "") }, h("span", { style: `width:${Math.max(2, Math.round(i.progress * 100))}%` })),
+          h("div", { class: "muted small-text" }, `было ${fmtMoney(i.start, base, 0)} → сейчас ${fmtMoney(i.now, base, 0)} → цель ${fmtMoney(i.target, base, 0)}`),
+          h("div", { class: "muted small-text" }, [`до ${fmtDay(tg.deadline)}`, !i.done && i.monthsLeft > 0 ? `осталось ${i.monthsLeft} мес.` : "",
+            i.perMonth != null ? `нужно ${i.perMonth > 0 ? "+" : "−"}${fmtMoney(Math.abs(i.perMonth), base, 0)} в месяц` : ""].filter(Boolean).join(" · ")))));
+  }
+  function capPlanHomeCard() {
+    if (!S.loaded.targets || !S.targets.length || !S.loaded.assets || !S.loaded.liabilities) return null;
+    const st = S.targets.map((tg) => targetInfo(tg).status);
+    const n = (k) => st.filter((x) => x === k).length;
+    return h("div", { class: "card tap", onclick: () => { S.tab = "plan"; S.planTab = "capital"; render(); window.scrollTo(0, 0); } },
+      h("div", { class: "row" }, h("div", { class: "ico" }, "🎯"),
+        h("div", { class: "grow" }, h("b", {}, "План по активам и долгам"),
+          h("div", { class: "muted small-text" }, [`в графике ${n("ok")}`, n("behind") + n("late") ? `отстают ${n("behind") + n("late")}` : "", n("done") ? `достигнуто ${n("done")}` : ""].filter(Boolean).join(" · "))),
+        h("span", { class: "muted small-text" }, "→")));
+  }
+  const addMonths = (n) => { const x = parseYmd(today()); return ymd(new Date(x.getFullYear(), x.getMonth() + n, x.getDate())); };
+  function openTargetForm(item, preset) {
+    const base = baseCur(), isNew = !item;
+    const hzMonths = { short: 12, mid: 36, long: 120 };
+    const d = { kind: "debts", deadline: addMonths(hzMonths[(preset && preset.horizon) || "short"]), ...(preset || {}), ...(item || {}) };
+    delete d.horizon;
+    if (!d.ref && d.kind === "acat") d.ref = "realty";
+    if (!d.ref && d.kind === "liab") d.ref = (S.data.liabilities[0] || {}).id;
+    if (item) d.target = convert(item.target, item.currency || base, base) ?? item.target;
+    const nowVal = () => targetNow({ kind: d.kind, ref: d.ref });
+    const up = () => (TARGET_KINDS[d.kind] || [])[2] !== "down";
+    const suggest = () => { const n = nowVal(); return up() ? (Math.round(n * 1.2 / 100000) * 100000 || 1000000) : 0; };
+    if (d.target == null) d.target = suggest();
+    let confirmDel = false;
+    const body = h("div", {}), box = h("div", {}), preview = h("div", { class: "hint" });
+    const say = (t) => box.replaceChildren(h("div", { class: "err" }, t));
+    const el = {};
+    function read() {
+      if (el.target) d.target = parseNum(el.target.value);
+      if (el.deadline) d.deadline = el.deadline.value;
+      if (el.name) d.name = el.name.value.trim();
+      if (el.ref) d.ref = el.ref.value;
+    }
+    function drawPreview() {
+      const n = nowVal(), ml = monthsUntil(d.deadline), tv = parseNum(el.target ? el.target.value : d.target);
+      const hz = ml <= 12 ? "краткосрочный" : ml <= 60 ? "среднесрочный" : "долгосрочный";
+      preview.replaceChildren(!tv && tv !== 0 || Number.isNaN(tv) || !ml ? "" : (up() ? tv <= n : tv >= n) ? "Эта цель уже достигнута — поставьте значение выше." :
+        `${hz[0].toUpperCase() + hz.slice(1)} план · ${ml} мес. · нужно ${tv > n ? "+" : "−"}${fmtMoney(Math.abs(tv - n) / ml, base, 0)} в месяц`);
+    }
+    function draw() {
+      body.replaceChildren();
+      for (const k of Object.keys(el)) delete el[k];
+      const kinds = Object.entries(TARGET_KINDS).filter(([k]) => k !== "liab" || S.data.liabilities.length);
+      body.append(h("label", { style: "margin-top:0" }, "Что планируем"),
+        h("div", { class: "tiles", style: "grid-template-columns:repeat(3,minmax(0,1fr))" }, kinds.map(([k, [ico, nm, dir]]) =>
+          h("button", { type: "button", class: "tile" + (d.kind === k ? " on" : ""), onclick: () => {
+            read();
+            if (d.kind !== k) { d.kind = k; d.ref = k === "acat" ? "realty" : k === "liab" ? (S.data.liabilities[0] || {}).id : undefined; d.target = suggest(); }
+            draw();
+          } }, h("span", { class: "e" }, ico), h("span", {}, `${nm} ${dir === "up" ? "↑" : "↓"}`)))));
+      if (d.kind === "acat") {
+        el.ref = h("select", {}, Object.entries(ASSET_CATS).map(([k, t]) => h("option", { value: k, selected: k === d.ref }, t)));
+        el.ref.addEventListener("change", () => { read(); d.target = suggest(); draw(); });
+        body.append(h("label", {}, "Какое имущество"), el.ref);
+      }
+      if (d.kind === "liab") {
+        el.ref = h("select", {}, S.data.liabilities.map((l) => h("option", { value: l.id, selected: l.id === d.ref }, `${l.name} · ${fmtMoney(l.balance, l.currency)}`)));
+        el.ref.addEventListener("change", () => { read(); draw(); });
+        body.append(h("label", {}, "Какой долг"), el.ref);
+      }
+      el.target = h("input", { type: "text", inputmode: "decimal", value: d.target == null || Number.isNaN(d.target) ? "" : fmtNum(d.target), style: "font-size:22px;font-weight:700;text-align:center" });
+      el.target.addEventListener("input", drawPreview);
+      el.deadline = h("input", { type: "date", value: d.deadline, min: ymd(addDays(parseYmd(today()), 1)) });
+      el.deadline.addEventListener("change", () => { read(); draw(); });
+      el.name = h("input", { type: "text", value: d.name || "", placeholder: targetName({ kind: d.kind, ref: d.ref }) });
+      body.append(
+        h("div", { class: "hint", style: "margin-top:10px" }, `Сейчас: ${fmtMoney(nowVal(), base, 0)}`),
+        h("label", {}, up() ? `Довести до, ${base}` : `Снизить до, ${base}`), el.target,
+        h("label", {}, "К какому сроку"),
+        h("div", { class: "chips pick" }, [[12, "1 год"], [36, "3 года"], [60, "5 лет"], [120, "10 лет"]].map(([m, t]) =>
+          h("button", { type: "button", class: "chip" + (d.deadline === addMonths(m) ? " on" : ""), onclick: () => { read(); d.deadline = addMonths(m); draw(); } }, t))),
+        h("div", { style: "margin-top:8px" }, el.deadline),
+        preview,
+        h("label", {}, "Название (необязательно)"), el.name);
+      drawPreview();
+    }
+    draw();
+    async function submit(ev) {
+      ev.preventDefault();
+      read();
+      if (d.target == null || Number.isNaN(d.target) || d.target < 0) return say("Укажите сумму цели.");
+      if (!d.deadline || d.deadline <= today()) return say("Срок должен быть в будущем.");
+      if (d.kind === "liab" && !d.ref) return say("Выберите долг.");
+      const changed = item && (item.kind !== d.kind || (item.ref || null) !== (d.ref || null));
+      const n = nowVal();
+      const data = { kind: d.kind, ref: d.ref || null, target: d.target, currency: base, deadline: d.deadline, name: d.name || "",
+        startValue: isNew || changed ? n : (convert(item.startValue, item.currency || base, base) ?? item.startValue),
+        startDate: isNew || changed ? today() : item.startDate,
+        createdAt: (item && item.createdAt) || F.serverTimestamp(), updatedAt: F.serverTimestamp() };
+      const col = F.collection(db, "users", S.viewUid, "targets");
+      background((isNew ? F.addDoc(col, data) : F.setDoc(F.doc(col, item.id), data)).then(() => logEdit("targets", item ? item.id : "new", isNew ? "create" : "update", targetName(data))),
+        isNew ? "✓ Цель добавлена в план" : "✓ Сохранено");
+    }
+    function del() {
+      if (!confirmDel) { confirmDel = true; delBtn.textContent = "Точно удалить? Нажмите ещё раз"; return; }
+      background(F.deleteDoc(F.doc(db, "users", S.viewUid, "targets", item.id)).then(() => logEdit("targets", item.id, "delete", targetName(item))), "Цель удалена");
+    }
+    const delBtn = !isNew && h("button", { type: "button", class: "danger-ghost block", onclick: del }, "Удалить цель");
+    const sheet = h("form", { class: "sheet", onsubmit: submit },
+      h("div", { class: "sheet-head" }, h("h2", {}, isNew ? "Новая цель" : "Цель"), h("button", { type: "button", class: "x", onclick: closeModal, "aria-label": "Закрыть" }, "×")),
+      body, box, h("button", { type: "submit", class: "block", style: "padding:15px;font-size:17px" }, "Сохранить"), delBtn);
+    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
+    modalRoot.replaceChildren(overlay);
+    document.body.style.overflow = "hidden";
+  }
+
+  // ---------- связь с «Ремонт — учёт» ----------
+  function remontLeft() { return sum(((S.remont && S.remont.objs) || []).filter((o) => !o.arch).map((o) => Math.max(0, (o.budget || 0) - (o.paid || 0)))); }
+  let remontBusy = false;
+  function maybeRemont() {
+    if (!REMONT_IN || remontBusy || S.locked || viewingOther() || !S.loaded.tx || !S.loaded.accounts || !S.loaded.assets || modalRoot.firstChild) return;
+    const raw = REMONT_IN; REMONT_IN = null; remontBusy = true;
+    try { sessionStorage.removeItem("mf_remont"); } catch (e) {}
+    decodeRemont(raw).then(openRemontImport).catch((e) => toast("⚠️ " + (e.message || "Не удалось прочитать данные «Ремонт — учёт»"))).finally(() => { remontBusy = false; });
+  }
+  function openRemontPaste() {
+    const ta = h("textarea", { rows: 4, placeholder: "REMONT:…", style: "width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line)" });
+    const box = h("div", {});
+    const sheet = h("form", { class: "sheet", onsubmit: async (e) => {
+      e.preventDefault();
+      try { openRemontImport(await decodeRemont(ta.value)); } catch (er) { box.replaceChildren(h("div", { class: "err" }, er.message || "Код не подошёл")); }
+    } },
+      sheetHead("🏗️ Из «Ремонт — учёт»"),
+      h("p", { class: "muted small-text" }, "Откройте «Ремонт — учёт» → «Сводка» → «Отправить в «Мои финансы»» — расходы на ремонт откроются здесь сами. Если ссылка открылась не в этом приложении, нажмите там «Скопировать код» и вставьте его сюда."),
+      S.isAdmin && h("p", { class: "small-text", style: "margin:0 0 8px" }, h("a", { href: REMONT_APP, target: "_blank", rel: "noopener" }, "Открыть «Ремонт — учёт» ↗")),
+      ta, box, h("button", { type: "submit", class: "block" }, "Загрузить"));
+    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
+    modalRoot.replaceChildren(overlay);
+    document.body.style.overflow = "hidden";
+  }
+  function openRemontImport(d) {
+    const accs = S.data.accounts, flats = S.data.assets.filter((a) => a.category === "realty");
+    let mp = {};
+    try { mp = JSON.parse(localStorage.getItem("mf_remont_map_" + S.viewUid) || "{}") || {}; } catch (e) {}
+    const objs = (d.objs || []).map((o) => ({ id: String(o.id), name: String(o.name || "Объект"), budget: +o.budget || 0, paid: +o.paid || 0, arch: !!o.arch }));
+    const objName = (id) => (objs.find((o) => o.id === id) || {}).name || "Объект";
+    let accB = accs.some((a) => a.id === mp.bank) ? mp.bank : "", accC = accs.some((a) => a.id === mp.cash) ? mp.cash : "";
+    // квартира для каждого объекта ремонта: как в прошлый раз, иначе по номеру в названии
+    const nums = (s) => String(s || "").match(/\d{2,}/g) || [];
+    const objAsset = {};
+    for (const o of objs) {
+      const saved = mp.obj && mp.obj[o.id];
+      if (saved !== undefined && (saved === "" || flats.some((a) => a.id === saved))) objAsset[o.id] = saved;
+      else { const on = new Set(nums(o.name)); const hit = flats.find((a) => nums(a.name + " " + (a.address || "")).some((x) => on.has(x))); objAsset[o.id] = hit ? hit.id : ""; }
+    }
+    // сводка по объектам — для плана и карточки в «Капитале»
+    F.setDoc(F.doc(db, "users", S.viewUid, "settings", "remont"), { objs, at: +d.at || Date.now(), syncedAt: F.serverTimestamp() }).catch(() => {});
+    const loaded = new Set(S.tx.filter((t) => t.importKey).map((t) => t.importKey));
+    const same = {};
+    for (const t of S.tx) if (t.type === "expense" && !String(t.importKey || "").startsWith("remont:")) { const k = `${t.date}|${Math.round(t.amount)}`; same[k] = (same[k] || 0) + 1; }
+    let already = 0;
+    const rows = [];
+    for (const e of d.exp) {
+      const [id, date, amt, m, name, obj, stage] = e || [];
+      if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !+amt) continue;
+      const key = "remont:" + id;
+      if (loaded.has(key)) { already++; continue; }
+      const r = { key, date, amt: Math.round(Math.abs(+amt) * 100) / 100, type: +amt < 0 ? "income" : "expense", m: m === "c" ? "cash" : "bank", name: String(name || ""), obj: String(obj || ""), stage: String(stage || ""), on: true, dup: "" };
+      const k = `${date}|${Math.round(r.amt)}`;
+      if (r.type === "expense" && same[k]) { same[k]--; r.on = false; r.dup = "похоже, уже есть (например, из выписки)"; }
+      rows.push(r);
+    }
+    rows.sort((a, b) => b.date.localeCompare(a.date));
+    const sheet = h("div", { class: "sheet tall" });
+    const listBox = h("div", {}), sumBox = h("div", { style: "margin-top:10px" }), errBox = h("div", {});
+    const saveBtn = h("button", { type: "button", class: "block", onclick: () => save() }, "");
+    const accSel = (val, set) => {
+      const sl = h("select", {}, [h("option", { value: "" }, "— не менять остатки —"), ...accs.map((a) => h("option", { value: a.id, selected: a.id === val }, `${a.name} · ${fmtMoney(a.balance, a.currency)}`))]);
+      sl.addEventListener("change", () => set(sl.value));
+      return sl;
+    };
+    function draw() {
+      const on = rows.filter((r) => r.on);
+      sumBox.replaceChildren(
+        h("div", { class: "row small-text" }, h("div", { class: "grow" }, `Новых: ${rows.length}, к переносу: ${on.length}`),
+          h("span", { class: "num neg" }, "−" + fmtMoney(sum(on.filter((r) => r.type === "expense").map((r) => r.amt)), "KZT", 0))),
+        already ? h("div", { class: "muted small-text" }, `Уже перенесено раньше: ${already} — повторно не добавятся`) : "");
+      listBox.replaceChildren(...rows.map((r) => h("div", { class: "imp-row" + (r.on ? "" : " off") },
+        h("input", { type: "checkbox", checked: r.on, "aria-label": "Перенести", onchange: (e) => { r.on = e.target.checked; draw(); } }),
+        h("div", { style: "min-width:0" }, h("div", { class: "ellipsis", style: "font-weight:600" }, r.name || "Расход на ремонт"),
+          h("div", { class: "muted small-text" }, [dayLabel(r.date), objName(r.obj), r.m === "cash" ? "наличные" : "банк", r.dup].filter(Boolean).join(" · "))),
+        h("div", { class: "num " + (r.type === "income" ? "pos" : "neg"), style: "font-weight:600;white-space:nowrap" }, (r.type === "income" ? "+" : "−") + fmtMoney(r.amt, "KZT")))));
+      saveBtn.textContent = on.length ? `Перенести ${on.length} ${plural(on.length, "операцию", "операции", "операций")}` : "Готово";
+    }
+    async function save() {
+      const on = rows.filter((r) => r.on);
+      if (!on.length) { closeModal(); toast(rows.length ? "Ничего не перенесено" : "Новых расходов нет — всё уже перенесено"); return; }
+      saveBtn.disabled = true; saveBtn.textContent = "Сохраняю…"; errBox.replaceChildren();
+      try { localStorage.setItem("mf_remont_map_" + S.viewUid, JSON.stringify({ bank: accB, cash: accC, obj: objAsset })); } catch (e) {}
+      try {
+        const col = F.collection(db, "users", S.viewUid, "transactions");
+        const now = Date.now(), agg = {};
+        const docs = on.map((r, i) => {
+          const a = accs.find((x) => x.id === (r.m === "cash" ? accC : accB)) || null;
+          let amount = r.amt, currency = "KZT", accountId = a ? a.id : null, note = `${objName(r.obj)} · ${r.name}`;
+          if (a && a.currency !== "KZT") { const c = convert(r.amt, "KZT", a.currency); if (c == null) accountId = null; else { amount = Math.round(c * 100) / 100; currency = a.currency; note += ` (${fmtMoney(r.amt, "KZT")})`; } }
+          const flat = r.type === "expense" && objAsset[r.obj] ? flats.find((x) => x.id === objAsset[r.obj]) : null;
+          const t = { type: r.type, amount, currency, date: r.date, category: r.type === "expense" ? "Ремонт квартир" : "Возврат за ремонт", accountId, toAccountId: null, toAmount: null,
+            note: note.slice(0, 200), importKey: r.key, src: "remont", noBal: !accountId, ts: now - i, createdAt: F.serverTimestamp(), createdBy: S.user.uid };
+          if (flat) { t.assetId = flat.id; t.assetAmount = Math.round((convert(r.amt, "KZT", flat.currency || "KZT") ?? r.amt) * 100) / 100; }
+          for (const [id, delta, sec] of txEffects(t)) { const k = (sec || "accounts") + "|" + id; agg[k] = (agg[k] || 0) + delta; }
+          return t;
+        });
+        for (let i = 0; i < docs.length; i += 400) { const b = F.writeBatch(db); docs.slice(i, i + 400).forEach((t) => b.set(F.doc(col), t)); await b.commit(); }
+        const b2 = F.writeBatch(db); let n = 0;
+        for (const [k, delta] of Object.entries(agg)) {
+          const [sec, id] = k.split("|");
+          if (!delta || !S.data[sec].some((x) => x.id === id)) continue;
+          b2.update(F.doc(db, "users", S.viewUid, sec, id), { [sec === "assets" ? "value" : "balance"]: F.increment(Math.round(delta * 100) / 100), updatedAt: F.serverTimestamp() }); n++;
+        }
+        if (n) await b2.commit();
+        await logEdit("transactions", "remont", "create", `ремонт: ${docs.length} операций`);
+        closeModal(); S.tab = "expenses"; S.txFilter = "all"; S.txShow = 60; render(); window.scrollTo(0, 0);
+        toast(`✓ Перенесено из «Ремонт — учёт»: ${docs.length}`);
+      } catch (e) { saveBtn.disabled = false; draw(); errBox.replaceChildren(h("div", { class: "err" }, errText(e))); }
+    }
+    draw();
+    sheet.replaceChildren(sheetHead("🏗️ Из «Ремонт — учёт»"),
+      objs.some((o) => !o.arch) ? h("div", { class: "card", style: "margin:0 0 6px;padding:10px 12px" }, objs.filter((o) => !o.arch).map((o) => h("div", { class: "row small-text", style: "margin:3px 0" },
+        h("div", { class: "grow ellipsis" }, o.name), h("span", { class: "num" }, `оплачено ${fmtMoney(o.paid, "KZT", 0)} из ${fmtMoney(o.budget, "KZT", 0)}`)))) : "",
+      h("label", {}, "Оплаты через банк — с какого счёта"), accSel(accB, (v) => { accB = v; }),
+      h("label", {}, "Оплаты наличными — с какого счёта"), accSel(accC, (v) => { accC = v; }),
+      h("div", { class: "hint" }, "Если банковские оплаты уже пришли из выписки — оставьте «не менять остатки». Повторы снимаются сами."),
+      flats.length && objs.length ? h("div", {}, h("label", {}, "Добавлять ремонт к стоимости квартиры"),
+        ...objs.map((o) => {
+          const sl = h("select", {}, [h("option", { value: "" }, "Нет — просто расход"), ...flats.map((a) => h("option", { value: a.id, selected: objAsset[o.id] === a.id }, a.name))]);
+          sl.addEventListener("change", () => { objAsset[o.id] = sl.value; });
+          return h("div", { class: "row", style: "margin-top:6px;gap:8px" }, h("div", { class: "grow small-text ellipsis" }, o.name), h("div", { style: "width:55%" }, sl));
+        }),
+        h("div", { class: "hint" }, "Тогда стоимость квартиры в активах вырастет на сумму ремонта: деньги не пропали, а превратились в ремонт.")) : "",
+      sumBox, listBox, errBox, h("div", { class: "sticky-foot" }, saveBtn));
+    modalRoot.replaceChildren(h("div", { class: "overlay" }, sheet));
+    document.body.style.overflow = "hidden";
+  }
+  function remontCard() {
+    const r = S.remont;
+    if (!r && !S.isAdmin) return null;
+    const objs = ((r && r.objs) || []).filter((o) => !o.arch);
+    return h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, "🏗️ Ремонт квартир"), h("button", { class: "add", onclick: openRemontPaste }, r ? "Обновить" : "Связать")),
+      objs.length ? objs.map((o) => h("div", { class: "item" },
+        h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, o.name), h("b", { class: "num" }, fmtMoney(o.paid, "KZT", 0))),
+        h("div", { class: o.budget && o.paid > o.budget ? "bar over" : "bar" }, h("span", { style: `width:${o.budget ? Math.max(2, Math.min(100, o.paid / o.budget * 100)) : 100}%` })),
+        h("div", { class: "muted small-text" }, o.budget ? `бюджет ${fmtMoney(o.budget, "KZT", 0)} · ${o.paid > o.budget ? "перерасход " + fmtMoney(o.paid - o.budget, "KZT", 0) : "осталось " + fmtMoney(o.budget - o.paid, "KZT", 0)}` : "бюджет не задан")))
+        : h("div", { class: "empty" }, "Расходы из «Ремонт — учёт» можно переносить сюда: откройте его и нажмите «Отправить в «Мои финансы»»."),
+      r && h("div", { class: "muted small-text", style: "margin-top:6px" }, `Данные «Ремонт — учёт» от ${fmtDay(ymd(new Date(r.at || Date.now())))}`));
+  }
+
+  // ---------- вкладка «План» ----------
+  function viewPlan() {
+    if (S.dataErr) return h("div", { class: "err" }, S.dataErr);
+    if (!S.loaded.tx || !S.loaded.plans) return h("p", { class: "muted center", style: "padding:20px" }, "Загружаю данные…");
+    return [
+      h("h1", {}, "План"),
+      h("div", { class: "seg seg-big" }, [["budget", "📅 Доходы и расходы"], ["capital", "🎯 Активы и долги"]].map(([k, t]) =>
+        h("button", { class: S.planTab === k ? "on" : "", onclick: () => { S.planTab = k; render(); } }, t))),
+      S.planTab === "capital" ? viewCapPlan() : viewBudgetPlan()
+    ];
+  }
+  function viewBudgetPlan() {
+    const base = baseCur();
+    const kind = S.planKind || "month";
+    const id = S.planSel && S.planSel.length === (kind === "year" ? 4 : 7) ? S.planSel : defaultPlanId(kind);
+    S.planSel = id; // после утверждения остаёмся на том же периоде
+    const info = planInfo(id), p = S.plans[id] || null, st = planStatus(p, info);
+    const t0 = today(), started = t0 >= info.from, ended = t0 > info.to;
+    const nav = [
+      h("div", { class: "seg" }, [["month", "Месяц"], ["year", "Год"]].map(([k, t]) => h("button", { class: kind === k ? "on" : "", onclick: () => { S.planKind = k; S.planSel = null; render(); } }, t))),
+      h("div", { class: "period-nav" },
+        h("button", { "aria-label": "Назад", onclick: () => { S.planSel = shiftPlanId(id, -1); render(); } }, "‹"),
+        h("div", { class: "lbl" }, info.label),
+        h("button", { "aria-label": "Вперёд", disabled: info.from > ymd(addDays(parseYmd(t0), kind === "year" ? 730 : 365)), onclick: () => { S.planSel = shiftPlanId(id, 1); render(); } }, "›"))
+    ];
+    const list = started ? txRange(info.from, ended ? info.to : t0) : [];
+    if (list == null) return [nav, h("p", { class: "muted center", style: "padding:20px" }, "Загружаю операции за этот период…")];
+    const pe = p ? planConv(p, p.expense) : {}, pi = p ? planConv(p, p.income) : {};
+    const fe = Object.fromEntries(byCategory(list, "expense")), fi = Object.fromEntries(byCategory(list, "income"));
+    const PE = sum(Object.values(pe)), PI = sum(Object.values(pi)), FE = sum(Object.values(fe)), FI = sum(Object.values(fi));
+    const toStart = daysBetween(t0, info.from) - 1;
+    const statusCard = h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, info.title)),
+      h("div", { style: "margin-bottom:8px" }, h("span", { class: "badge " + st.cls }, st.text)),
+      h("p", { class: "muted small-text" }, `План составляется заранее — до ${dayWord(info.deadline)}, последнего дня перед началом периода.` +
+        (!started ? ` До начала: ${toStart} ${plural(toStart, "день", "дня", "дней")}.` : ended ? " Период закончился." : "")),
+      h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+        h("button", { class: p ? "ghost" : "", onclick: () => openPlanEditor(id) }, p ? "✏️ Изменить план" : "📝 Составить план"),
+        p && p.status !== "approved" && h("button", { onclick: () => approvePlan(id) }, "✅ Утвердить")));
+    if (!p && !started) return [nav, statusCard];
+    const frac = ended ? 1 : started ? daysBetween(info.from, t0) / daysBetween(info.from, info.to) : 0;
+    const kpi = (label, plan, fact, good) => h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, label),
+      h("div", { class: "v num" }, fmtMoney(plan, base, 0)),
+      started && h("div", { class: "d " + (good ? "pos" : "neg") }, `факт ${fmtMoney(fact, base, 0)}${plan ? " · " + Math.round(fact / plan * 100) + "%" : ""}`));
+    const pfRows = (planM, factM, type) => {
+      const cats = [...new Set([...Object.keys(planM), ...Object.keys(factM)])].sort((a, b) => (planM[b] || 0) - (planM[a] || 0) || (factM[b] || 0) - (factM[a] || 0));
+      if (!cats.length) return h("div", { class: "empty" }, type === "expense" ? "Расходов нет" : "Доходов нет");
+      return cats.map((c) => {
+        const pl = planM[c] || 0, fa = factM[c] || 0;
+        const over = type === "expense" && fa > pl;
+        const sub = !started ? "" : type === "expense"
+          ? (pl ? (over ? `перерасход ${fmtMoney(fa - pl, base, 0)}` : `осталось ${fmtMoney(pl - fa, base, 0)}`) : "не было в плане")
+          : (pl ? (fa >= pl ? "план выполнен ✓" : `ещё ${fmtMoney(pl - fa, base, 0)}`) : "не было в плане");
+        return h("div", { class: "item" },
+          h("div", { class: "row" }, h("div", { class: "ico" }, catIcon(c) || "•"),
+            h("div", { class: "grow", style: "min-width:0" },
+              h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, c), h("span", { class: "num" }, started ? `${fmtMoney(fa, base, 0)} из ${fmtMoney(pl, base, 0)}` : fmtMoney(pl, base, 0))),
+              sub && h("div", { class: "small-text " + (over || (!pl && type === "expense") ? "neg" : "muted") }, sub),
+              started && pl > 0 && h("div", { class: over ? "bar over" : fa > pl * 0.85 && type === "expense" ? "bar warn" : "bar" }, h("span", { style: `width:${Math.max(2, Math.min(100, fa / pl * 100))}%` })))));
+      });
+    };
+    const yp = kind === "month" && S.plans[id.slice(0, 4)];
+    const ypE = yp ? sum(Object.values(planConv(yp, yp.expense))) : 0;
+    return [
+      nav, statusCard,
+      h("div", { class: "kpis" },
+        kpi("Доходы по плану", PI, FI, FI >= PI * frac),
+        kpi("Расходы по плану", PE, FE, FE <= PE),
+        kpi("Отложить по плану", PI - PE, FI - FE, FI - FE >= (PI - PE) * frac),
+        started && !ended ? h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Можно ещё потратить"), h("div", { class: "v num" + (PE - FE < 0 ? " neg" : "") }, fmtMoney(PE - FE, base, 0)),
+          h("div", { class: "d muted" }, PE > FE ? `≈ ${fmtMoney((PE - FE) / Math.max(1, daysBetween(t0, info.to)), base, 0)} в день` : "план расходов исчерпан"))
+          : h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Доля сбережений"), h("div", { class: "v num" }, PI ? Math.round((PI - PE) / PI * 100) + "%" : "—"), h("div", { class: "d muted" }, "от дохода по плану"))),
+      yp && h("p", { class: "muted small-text" }, `Годовой план расходов ${fmtMoney(ypE, base, 0)} — в среднем ${fmtMoney(ypE / 12, base, 0)} в месяц.`),
+      h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Расходы: план и факт")), pfRows(pe, started ? fe : {}, "expense")),
+      h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Доходы: план и факт")), pfRows(pi, started ? fi : {}, "income")),
+      kind === "year" && h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "По месяцам")),
+        Array.from({ length: 12 }, (_, m) => {
+          const mid = `${id}-${String(m + 1).padStart(2, "0")}`, mi = planInfo(mid), mp = S.plans[mid];
+          const ml = t0 >= mi.from ? txRange(mi.from, mi.to > t0 ? t0 : mi.to) : [];
+          const mfE = ml && t0 >= mi.from ? sumTx(ml, "expense") : null;
+          const mpE = mp ? sum(Object.values(planConv(mp, mp.expense))) : null;
+          return h("div", { class: "item tap", onclick: () => { S.planKind = "month"; S.planSel = mid; render(); window.scrollTo(0, 0); } },
+            h("div", { class: "row" }, h("div", { style: "width:86px" }, MONTHS[m]),
+              h("div", { class: "grow small-text muted" }, mp ? (mp.status === "approved" ? "✅ утверждён" : "📝 черновик") : "нет плана"),
+              h("div", { class: "num small-text" }, [mpE != null ? `план ${fmtMoney(mpE, base, 0)}` : "", mfE != null ? `факт ${fmtMoney(mfE, base, 0)}` : ""].filter(Boolean).join(" · "))));
+        })),
+      p && PI - PE > 0 && S.targets.length > 0 && h("p", { class: "muted small-text center" }, `По плану остаётся ${fmtMoney(PI - PE, base, 0)} — их можно направить на цели во вкладке «Активы и долги».`)
+    ];
+  }
+  function viewCapPlan() {
+    if (!S.loaded.targets || !S.loaded.assets || !S.loaded.liabilities || !S.loaded.accounts) return h("p", { class: "muted center", style: "padding:20px" }, "Загружаю данные…");
+    const base = baseCur(), t = totals();
+    const items = S.targets.map((tg) => ({ tg, i: targetInfo(tg) }));
+    const cnt = (k) => items.filter((x) => x.i.status === k).length;
+    const tpl = (hz) => {
+      const L = [];
+      if (hz === "short") {
+        if (t.debt > 0) L.push(["📉 Снизить долги", { kind: "debts" }]);
+        L.push(["💰 Подушка безопасности", { kind: "money" }]);
+        S.data.liabilities.slice(0, 2).forEach((l) => L.push([`💳 Погасить «${l.name}»`, { kind: "liab", ref: l.id, target: 0 }]));
+      } else if (hz === "mid") {
+        L.push(["📈 Увеличить активы", { kind: "assets" }], ["🏠 Больше недвижимости", { kind: "acat", ref: "realty" }]);
+        if (t.debt > 0) L.push(["📉 Закрыть все долги", { kind: "debts", target: 0 }]);
+      } else L.push(["💎 Чистый капитал", { kind: "networth" }], ["📈 Активы", { kind: "assets" }]);
+      return L;
+    };
+    return [
+      h("div", { class: "card" },
+        h("div", { class: "row small-text", style: "flex-wrap:wrap;gap:4px 14px" },
+          h("span", {}, "Активы ", h("b", { class: "num" }, fmtMoney(t.assets, base, 0))),
+          h("span", {}, "Долги ", h("b", { class: "num" }, fmtMoney(t.debt, base, 0))),
+          h("span", {}, "Капитал ", h("b", { class: "num" }, fmtMoney(t.net, base, 0)))),
+        items.length ? h("div", { class: "muted small-text", style: "margin-top:6px" }, `Целей: ${items.length} · в графике ${cnt("ok")} · отстают ${cnt("behind") + cnt("late")} · достигнуто ${cnt("done")}`)
+          : h("p", { class: "muted small-text", style: "margin:6px 0 0" }, "Поставьте цели: насколько увеличить активы и уменьшить долги — на год, на 1–5 лет и дальше. Прогресс считается сам по вашим счетам, имуществу и долгам.")),
+      HORIZONS.map(([hz, title, sub]) => {
+        const list = items.filter((x) => x.i.horizon === hz).sort((a, b) => String(a.tg.deadline).localeCompare(String(b.tg.deadline)));
+        return h("div", { class: "card" },
+          h("div", { class: "card-head" }, h("div", {}, h("h2", {}, title), h("div", { class: "muted small-text" }, sub)),
+            h("button", { class: "add", onclick: () => openTargetForm(null, { horizon: hz }) }, "+ Цель")),
+          list.length ? list.map(targetRow) : h("div", { class: "chips", style: "margin-top:6px" }, tpl(hz).map(([lbl, preset]) =>
+            h("button", { class: "chip", onclick: () => openTargetForm(null, { ...preset, horizon: hz }) }, lbl))));
+      })
+    ];
+  }
+
   // ---------- выписка из банка ----------
   const uncList = () => S.tx.filter((t) => t.type !== "transfer" && !t.category);
   const merchRef = () => F.doc(db, "users", S.viewUid, "settings", "merchants");
@@ -1674,7 +2334,7 @@ async function start() {
     async function setCat(t, v) {
       if (v === "__del") { await deleteTx(t); done[t.id] = "удалено"; return; }
       if (v === "__flip") {
-        const data = { type: t.type === "expense" ? "income" : "expense", amount: t.amount, currency: t.currency, date: t.date, note: t.note || "", category: "", accountId: t.accountId || null, toAccountId: null, toAmount: null };
+        const data = { type: t.type === "expense" ? "income" : "expense", amount: t.amount, currency: t.currency, date: t.date, note: t.note || "", category: "", accountId: t.accountId || null, toAccountId: null, toAmount: null, assetId: null, assetAmount: null };
         if (t.noBal) data.noBal = true;
         await saveTx(t.id, data, t).done; t.type = data.type; return;
       }
@@ -2020,16 +2680,18 @@ async function start() {
           uidBlock(),
           h("button", { class: "ghost block", onclick: () => A.signOut(auth) }, "Выйти")));
     }
-    const tabs = [["home", "Главная", "🏠"], ["expenses", "Доход/расходы", "💸"], ["reports", "Отчёты", "📊"], ["capital", "Капитал", "💼"], ["more", "Ещё", "⚙️"]];
+    const tabs = [["home", "Главная", "🏠"], ["expenses", "Доход/расходы", "💸"], ["plan", "План", "🎯"], ["reports", "Отчёты", "📊"], ["capital", "Капитал", "💼"], ["more", "Ещё", "⚙️"]];
     let body;
     if (S.tab === "more") body = viewMore();
     else if (S.tab === "capital") body = [banner(), viewCapital()];
     else if (S.tab === "expenses") body = [banner(), viewExpenses()];
     else if (S.tab === "reports") body = [banner(), viewReports()];
+    else if (S.tab === "plan") body = [banner(), viewPlan()];
     else body = [banner(), viewHome()];
     const canAdd = S.tab === "expenses" && S.viewUid && S.loaded.accounts;
     show(body, canAdd && h("button", { class: "fab", onclick: () => openTxForm(null, S.tab === "expenses" && S.txFilter === "income" ? "income" : "expense") }, "+ Расход / доход"), h("nav", {}, h("div", { class: "inner" },
       tabs.map(([id, title, ico]) => h("button", { class: S.tab === id ? "on" : "", "aria-label": title, onclick: () => { S.tab = id; S.msg = null; S.armed = null; render(); window.scrollTo(0, 0); } }, h("span", { class: "i", "aria-hidden": "true" }, ico), title)))));
+    maybeRemont();
   }
 
   function banner() {
@@ -2084,6 +2746,7 @@ async function start() {
       S.viewUid && S.loaded.accounts && h("div", { class: "quick" },
         h("button", { class: "exp", onclick: () => openTxForm(null, "expense") }, "➖ Расход"),
         h("button", { class: "inc", onclick: () => openTxForm(null, "income") }, "➕ Доход")),
+      !wait && planReminderCard(),
       S.isAdmin && waiting > 0 && !viewingOther() && h("div", { class: "card" },
         h("div", { class: "row" }, h("div", { class: "grow" }, `Ожидают одобрения: ${waiting}`),
           h("button", { class: "small", onclick: () => { S.tab = "more"; S.moreTab = "users"; render(); } }, "Открыть"))),
@@ -2113,6 +2776,7 @@ async function start() {
         t.assets > 0 && h("div", { class: "row muted" }, h("div", { class: "grow" }, "Долги к активам"), h("div", { class: "num" }, Math.round(t.debt / t.assets * 100) + "%"))),
       !wait && monthCard(),
       !wait && importCard(),
+      !wait && capPlanHomeCard(),
       !wait && goalsHomeCard(),
       ratesCard()
     ];
@@ -2196,7 +2860,9 @@ async function start() {
     const t0 = today();
     const wk = periodRange("week", t0), mo = periodRange("month", t0);
     const sumIn = (f, to, type) => sumTx(S.tx.filter((t) => t.date >= f && t.date <= to), type);
-    const limits = (S.budget && S.budget.limits) || {};
+    const curPlanId = monthId(parseYmd(t0)), curPlan = S.plans[curPlanId];
+    const planLim = curPlan && curPlan.expense && Object.keys(curPlan.expense).length ? planConv(curPlan, curPlan.expense) : null;
+    const limits = planLim || (S.budget && S.budget.limits) || {};
     const monthList = S.tx.filter((t) => t.date >= mo.from && t.date <= mo.to);
     const monthExp = byCategory(monthList, "expense");
     const limTotal = sum(Object.values(limits));
@@ -2225,13 +2891,13 @@ async function start() {
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Этот месяц"), h("div", { class: "v num neg" }, fmtMoney(sumIn(mo.from, mo.to, "expense"), base, 0))),
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Доходы за месяц"), h("div", { class: "v num pos" }, fmtMoney(sumIn(mo.from, mo.to, "income"), base, 0)))),
       h("div", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", {}, `Лимиты на ${MONTHS[parseYmd(t0).getMonth()].toLowerCase()}`), h("button", { class: "add", onclick: openLimitsForm }, limTotal ? "Изменить" : "Настроить")),
+        h("div", { class: "card-head" }, h("h2", {}, `${planLim ? "План расходов" : "Лимиты"} на ${MONTHS[parseYmd(t0).getMonth()].toLowerCase()}`), h("button", { class: "add", onclick: () => openPlanEditor(curPlanId) }, limTotal ? "Изменить" : "Настроить")),
         limTotal ? [
           h("div", { class: "row small-text muted" }, h("div", { class: "grow" }, `Потрачено ${fmtMoney(spentLimited, base, 0)} из ${fmtMoney(limTotal, base, 0)}`),
             limTotal > spentLimited && h("div", {}, `≈ ${fmtMoney((limTotal - spentLimited) / daysLeft, base, 0)} в день`)),
           h("div", { class: spentLimited > limTotal ? "bar over" : spentLimited > limTotal * 0.85 ? "bar warn" : "bar" }, h("span", { style: `width:${Math.min(100, spentLimited / limTotal * 100)}%` })),
           catRows(limCats, 0, null, limits)
-        ] : h("p", { class: "muted small-text", style: "margin:0" }, "Задайте лимиты по категориям — приложение покажет, сколько осталось и где перерасход.")),
+        ] : h("p", { class: "muted small-text", style: "margin:0" }, "Составьте план расходов на месяц — приложение покажет, сколько осталось и где перерасход.")),
       h("div", { class: "seg" }, [["expense", "Расходы"], ["income", "Доходы"], ["all", "Все"]].map(([k, t]) =>
         h("button", { class: S.txFilter === k ? "on" : "", onclick: () => { S.txFilter = k; S.txShow = 60; render(); } }, t))),
       h("div", { class: "card", style: "padding-top:4px" },
@@ -2278,6 +2944,10 @@ async function start() {
     const days = Math.min(r.len, Math.max(1, daysBetween(r.from, today() < r.to ? today() : r.to)));
     const biggest = list.filter((t) => t.type === "expense").map((t) => ({ t, v: toBase(t.amount, t.currency) || 0 })).sort((a, b) => b.v - a.v).slice(0, 5);
     const growth = expCats.map(([c, v]) => [c, v - (prevExpMap[c] || 0)]).filter((x) => x[1] > 0 && prevExpMap[x[0]]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const rPlanId = R.kind === "month" ? monthId(parseYmd(r.from)) : R.kind === "year" ? r.from.slice(0, 4) : null;
+    const rPlan = rPlanId && S.plans[rPlanId];
+    const rpE = rPlan ? sum(Object.values(planConv(rPlan, rPlan.expense))) : 0, rpI = rPlan ? sum(Object.values(planConv(rPlan, rPlan.income))) : 0;
+    const rLim = rPlan && rpE ? planConv(rPlan, rPlan.expense) : R.kind === "month" ? (S.budget && S.budget.limits) : null;
 
     function exportCsv() {
       const rows = [["Дата", "Тип", "Категория", "Сумма", "Валюта", `Сумма в ${base}`, "Счёт", "Комментарий"]];
@@ -2302,10 +2972,14 @@ async function start() {
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Расходы"), h("div", { class: "v num neg" }, fmtMoney(exp, base, 0)), delta(exp, pExp, false)),
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Остаток (доходы − расходы)"), h("div", { class: "v num" + (saved < 0 ? " neg" : "") }, fmtMoney(saved, base, 0)), delta(saved, pSaved, true)),
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Сбережения от дохода"), h("div", { class: "v num" }, rate == null ? "—" : rate + "%"), h("div", { class: "d muted" }, `в среднем ${fmtMoney(exp / days, base, 0)} расходов в день`))),
+      rPlan && h("div", { class: "card tap", onclick: () => { S.tab = "plan"; S.planTab = "budget"; S.planKind = R.kind; S.planSel = rPlanId; render(); window.scrollTo(0, 0); } },
+        h("div", { class: "card-head" }, h("h2", {}, "План и факт"), h("span", { class: "muted small-text" }, "подробно →")),
+        h("div", { class: "row small-text", style: "margin-top:4px" }, h("div", { class: "grow" }, "Доходы"), h("span", { class: "num" }, `${fmtMoney(inc, base, 0)} из ${fmtMoney(rpI, base, 0)}`)),
+        h("div", { class: "row small-text", style: "margin-top:4px" }, h("div", { class: "grow" }, "Расходы"), h("span", { class: "num" + (exp > rpE ? " neg" : "") }, `${fmtMoney(exp, base, 0)} из ${fmtMoney(rpE, base, 0)}`))),
       h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Динамика")), barChart(list, r.from, r.to)),
       h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Куда уходят деньги"), h("span", { class: "muted small-text num" }, fmtMoney(exp, base, 0))),
-        expCats.length ? catRows(expCats, exp, prevExpMap, R.kind === "month" ? (S.budget && S.budget.limits) : null) : h("div", { class: "empty" }, "Расходов за этот период нет")),
+        expCats.length ? catRows(expCats, exp, prevExpMap, rLim) : h("div", { class: "empty" }, "Расходов за этот период нет")),
       growth.length > 0 && h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Выросли больше всего")),
         growth.map(([c, v]) => h("div", { class: "row small-text", style: "margin-top:6px" }, h("span", {}, catIcon(c) || "•"), h("div", { class: "grow" }, c), h("span", { class: "num neg" }, "+" + fmtMoney(v, base, 0))))),
@@ -2455,6 +3129,7 @@ async function start() {
       h("h1", {}, "Активы"),
       h("p", { class: "muted" }, "Всего: ", h("b", { class: "num" }, fmtMoney(t.assets, base, 0))),
       ratesNote(t),
+      remontCard(),
       h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Деньги"), h("button", { class: "add", onclick: () => openForm("accounts") }, "+ Добавить")),
         accs.length ? accs.map((a) => itemRow("accounts", a, a.name, [ACCOUNT_TYPES[a.type] || "", a.type === "deposit" && a.rate ? `${fmtNum(a.rate)}%` : ""].filter(Boolean).join(" · "), a.balance, a.currency))
