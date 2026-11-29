@@ -196,7 +196,7 @@ const SEC_TYPES = { stock: "Акции", bond: "Облигации", etf: "Фо�
 // категории, где стоимость = количество × цена за единицу
 const UNIT_CATS = { animals: ["count", "unitValue"], securities: ["qty", "price"] };
 const LIAB_KINDS = { mortgage: "Ипотека", loan: "Кредит", installment: "Рассрочка", credit_card: "Кредитная карта", personal: "Долг человеку", other: "Другое" };
-const EXP_CATS = ["Продукты", "Кафе и рестораны", "Транспорт", "Авто", "Жильё и коммуналка", "Связь и интернет", "Здоровье", "Одежда и обувь", "Дети", "Образование", "Развлечения", "Подарки", "Путешествия", "Красота и уход", "Дом и ремонт", "Ремонт квартир", "Животные", "Кредиты и проценты", "Налоги и сборы", "Садака и помощь", "Другое"];
+const EXP_CATS = ["Продукты", "Кафе и рестораны", "Транспорт", "Авто", "Жильё и коммуналка", "Связь и интернет", "Здоровье", "Одежда и обувь", "Дети", "Образование", "Развлечения", "Подарки", "Путешествия", "Красота и уход", "Дом и ремонт", "Животные", "Кредиты и проценты", "Налоги и сборы", "Садака и помощь", "Другое"];
 const INC_CATS = ["Зарплата", "Бизнес", "Аренда", "Продажа", "Проценты и дивиденды", "Подарки", "Возврат долга", "Другое"];
 const ICONS = {
   "Продукты": "🛒", "Кафе и рестораны": "🍽️", "Транспорт": "🚕", "Авто": "🚗", "Жильё и коммуналка": "🏠", "Связь и интернет": "📱",
@@ -933,7 +933,7 @@ function pinPad({ title, subtitle, len, onDone, extra }) {
   };
   document.addEventListener("keydown", onKey);
   drawDots();
-  wrap.append(h("h2", {}, title), subtitle && h("p", { class: "muted small-text", style: "margin:6px 0 0" }, subtitle), dots, msg, pad, extra || "");
+  wrap.append(h("h2", {}, title), subtitle ? h("p", { class: "muted small-text", style: "margin:6px 0 0" }, subtitle) : "", dots, msg, pad, extra || "");
   return wrap;
 }
 
@@ -963,7 +963,7 @@ async function start() {
     user: null, profile: null, isAdmin: false, tab: "home", users: [], audit: [], msg: null, armed: null,
     viewUid: null, viewProfile: null, data: { accounts: [], assets: [], liabilities: [], goals: [] }, loaded: {}, dataErr: null,
     tx: [], budget: {}, archive: {}, capTab: "assets", moreTab: "profile", txFilter: "expense", txShow: 60,
-    plans: {}, targets: [], remont: null, planTab: "budget", planKind: "month", planSel: null,
+    plans: {}, targets: [], remont: null, planTab: "budget", planKind: "month", planSel: null, remontObj: "", remontShow: 40,
     rep: { kind: "month", anchor: today(), from: ymd(new Date(new Date().getFullYear(), 0, 1)), to: today() }
   });
   // операции слушаем с 1 января прошлого года; более ранние подгружаются по запросу
@@ -1307,14 +1307,6 @@ async function start() {
             h("span", { class: "e" }, "＋"), h("span", {}, "Своя")));
         body.append(h("label", {}, d.type === "expense" ? "На что потратили? *" : "Откуда деньги? *"), tiles);
         if (customCat) { el.newCat = h("input", { type: "text", placeholder: "Название категории", value: d.category || "", style: "margin-top:8px" }); body.append(el.newCat); }
-        const flats = S.data.assets.filter((a) => a.category === "realty");
-        if (d.type === "expense" && d.category === "Ремонт квартир" && flats.length) {
-          body.append(h("label", {}, "Это ремонт какой квартиры?"),
-            h("div", { class: "chips pick" },
-              h("button", { type: "button", class: "chip" + (!d.assetId ? " on" : ""), onclick: redraw(() => { d.assetId = null; }) }, "Просто расход"),
-              flats.map((a) => h("button", { type: "button", class: "chip" + (d.assetId === a.id ? " on" : ""), onclick: redraw(() => { d.assetId = a.id; }) }, a.name))),
-            h("div", { class: "hint" }, d.assetId ? "Стоимость квартиры в активах вырастет на эту сумму — капитал не уменьшится" : "Выберите квартиру — ремонт добавится к её стоимости"));
-        }
         if (S.data.accounts.length) {
           body.append(h("label", {}, d.type === "expense" ? "С какого счёта?" : "На какой счёт?"),
             h("div", { class: "chips pick" },
@@ -1619,7 +1611,6 @@ async function start() {
     const say = (t) => box.replaceChildren(t ? h("div", { class: "err" }, t) : "");
     const inputs = {};
     const order = { expense: null, income: null };
-    const rLeft = remontLeft();
     function readInputs() { for (const [c, inp] of Object.entries(inputs)) { const v = parseNum(inp.value); vals[type][c] = v && v > 0 ? v : 0; } }
     function drawTotals() {
       const I = sum(Object.values(vals.income)), E = sum(Object.values(vals.expense));
@@ -1646,8 +1637,6 @@ async function start() {
         inp.addEventListener("blur", () => { const v = parseNum(inp.value); if (v && !Number.isNaN(v)) inp.value = fmtNum(v); });
         inputs[c] = inp;
         const hint = h("div", { class: "muted small-text" }, pf[c] ? `в прошлом ${info.kind === "year" ? "году" : "месяце"}: ${fmtMoney(pf[c], base, 0)}` : "");
-        if (type === "expense" && c === "Ремонт квартир" && rLeft > 0) hint.append(`${pf[c] ? " · " : ""}по «Ремонт — учёт» осталось оплатить ${fmtMoney(rLeft, "KZT", 0)} `,
-          h("a", { href: "#", onclick: (e) => { e.preventDefault(); inp.value = fmtNum(Math.round(convert(rLeft, "KZT", base) ?? rLeft)); vals.expense[c] = parseNum(inp.value); drawTotals(); } }, "подставить"));
         return h("div", { class: "row", style: "margin-top:8px" }, h("div", { class: "ico" }, catIcon(c) || "•"),
           h("div", { class: "grow", style: "min-width:0" }, h("div", { class: "ellipsis" }, c), hint), h("div", { style: "width:130px;flex:none" }, inp));
       }));
@@ -1878,147 +1867,155 @@ async function start() {
     document.body.style.overflow = "hidden";
   }
 
-  // ---------- связь с «Ремонт — учёт» ----------
-  function remontLeft() { return sum(((S.remont && S.remont.objs) || []).filter((o) => !o.arch).map((o) => Math.max(0, (o.budget || 0) - (o.paid || 0)))); }
+  // ---------- «Ремонт — учёт»: только наблюдение, отдельно от личного бюджета ----------
+  // Данные хранятся одним снимком в settings/remont и никак не влияют на операции, план, отчёты, счета и капитал.
   let remontBusy = false;
   function maybeRemont() {
-    if (!REMONT_IN || remontBusy || S.locked || viewingOther() || !S.loaded.tx || !S.loaded.accounts || !S.loaded.assets || modalRoot.firstChild) return;
+    if (!REMONT_IN || remontBusy || S.locked || viewingOther() || !S.loaded.tx || modalRoot.firstChild) return;
     const raw = REMONT_IN; REMONT_IN = null; remontBusy = true;
     try { sessionStorage.removeItem("mf_remont"); } catch (e) {}
-    decodeRemont(raw).then(openRemontImport).catch((e) => toast("⚠️ " + (e.message || "Не удалось прочитать данные «Ремонт — учёт»"))).finally(() => { remontBusy = false; });
+    decodeRemont(raw).then(saveRemont).catch((e) => toast("⚠️ " + (e.message || "Не удалось прочитать данные «Ремонт — учёт»"))).finally(() => { remontBusy = false; });
+  }
+  async function saveRemont(d) {
+    const objs = (d.objs || []).map((o) => ({ id: String(o.id), name: String(o.name || "Объект").slice(0, 80), budget: +o.budget || 0, paid: +o.paid || 0, arch: !!o.arch }));
+    const exp = (d.exp || []).filter((e) => e && e[0] && /^\d{4}-\d{2}-\d{2}$/.test(String(e[1])) && +e[2])
+      .map(([id, date, amt, m, name, obj, stage]) => ({ id: String(id), d: String(date), s: Math.round(+amt * 100) / 100, m: m === "c" ? "c" : "b", n: String(name || "").slice(0, 120), o: String(obj || ""), g: String(stage || "").slice(0, 40) }));
+    await F.setDoc(F.doc(db, "users", S.viewUid, "settings", "remont"), { objs, exp, at: +d.at || Date.now(), syncedAt: F.serverTimestamp() });
+    closeModal(); S.tab = "remont"; S.remontObj = ""; S.remontShow = 40; render(); window.scrollTo(0, 0);
+    toast(`✓ Данные ремонта обновлены: ${exp.length} ${plural(exp.length, "расход", "расхода", "расходов")}`);
   }
   function openRemontPaste() {
     const ta = h("textarea", { rows: 4, placeholder: "REMONT:…", style: "width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line)" });
     const box = h("div", {});
     const sheet = h("form", { class: "sheet", onsubmit: async (e) => {
       e.preventDefault();
-      try { openRemontImport(await decodeRemont(ta.value)); } catch (er) { box.replaceChildren(h("div", { class: "err" }, er.message || "Код не подошёл")); }
+      try { await saveRemont(await decodeRemont(ta.value)); } catch (er) { box.replaceChildren(h("div", { class: "err" }, er.message || "Код не подошёл")); }
     } },
       sheetHead("🏗️ Из «Ремонт — учёт»"),
-      h("p", { class: "muted small-text" }, "Откройте «Ремонт — учёт» → «Сводка» → карточка «В «Мои финансы»» → «Отправить» — расходы на ремонт откроются здесь сами. Если ссылка открылась не в этом приложении, нажмите там «Код» и вставьте его сюда."),
+      h("p", { class: "muted small-text" }, "Откройте «Ремонт — учёт» → «Сводка» → карточка «В «Мои финансы»» → «Отправить» — данные обновятся здесь сами. Если ссылка открылась не в этом приложении, нажмите там «Код» и вставьте его сюда."),
       S.isAdmin && h("p", { class: "small-text", style: "margin:0 0 8px" }, h("a", { href: REMONT_APP, target: "_blank", rel: "noopener" }, "Открыть «Ремонт — учёт» ↗")),
       ta, box, h("button", { type: "submit", class: "block" }, "Загрузить"));
     const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
     modalRoot.replaceChildren(overlay);
     document.body.style.overflow = "hidden";
   }
-  function openRemontImport(d) {
-    const accs = S.data.accounts, flats = S.data.assets.filter((a) => a.category === "realty");
-    let mp = {};
-    try { mp = JSON.parse(localStorage.getItem("mf_remont_map_" + S.viewUid) || "{}") || {}; } catch (e) {}
-    const objs = (d.objs || []).map((o) => ({ id: String(o.id), name: String(o.name || "Объект"), budget: +o.budget || 0, paid: +o.paid || 0, arch: !!o.arch }));
-    const objName = (id) => (objs.find((o) => o.id === id) || {}).name || "Объект";
-    let accB = accs.some((a) => a.id === mp.bank) ? mp.bank : "", accC = accs.some((a) => a.id === mp.cash) ? mp.cash : "";
-    // квартира для каждого объекта ремонта: как в прошлый раз, иначе по номеру в названии
-    const nums = (s) => String(s || "").match(/\d{2,}/g) || [];
-    const objAsset = {};
-    for (const o of objs) {
-      const saved = mp.obj && mp.obj[o.id];
-      if (saved !== undefined && (saved === "" || flats.some((a) => a.id === saved))) objAsset[o.id] = saved;
-      else { const on = new Set(nums(o.name)); const hit = flats.find((a) => nums(a.name + " " + (a.address || "")).some((x) => on.has(x))); objAsset[o.id] = hit ? hit.id : ""; }
+  // расходы на ремонт, попавшие в общие операции раньше (перенос из прошлой версии)
+  const remontMixed = () => S.tx.filter((t) => t.src === "remont");
+  async function unmixRemont() {
+    const list = remontMixed();
+    if (!list.length) return;
+    const agg = {};
+    for (const t of list) for (const [id, delta, sec] of txEffects(t)) { const k = (sec || "accounts") + "|" + id; agg[k] = (agg[k] || 0) + delta; }
+    const ups = Object.entries(agg).map(([k, delta]) => { const [sec, id] = k.split("|"); return { sec, id, delta }; })
+      .filter((u) => u.delta && S.data[u.sec].some((x) => x.id === u.id));
+    const col = F.collection(db, "users", S.viewUid, "transactions");
+    let i = 0, first = true;
+    while (i < list.length || first) {
+      const b = F.writeBatch(db);
+      if (first) for (const u of ups) b.update(F.doc(db, "users", S.viewUid, u.sec, u.id), { [u.sec === "assets" ? "value" : "balance"]: F.increment(-Math.round(u.delta * 100) / 100), updatedAt: F.serverTimestamp() });
+      const room = 450 - (first ? ups.length : 0);
+      list.slice(i, i + room).forEach((t) => b.delete(F.doc(col, t.id)));
+      i += room; first = false;
+      await b.commit();
     }
-    // сводка по объектам — для плана и карточки в «Капитале»
-    F.setDoc(F.doc(db, "users", S.viewUid, "settings", "remont"), { objs, at: +d.at || Date.now(), syncedAt: F.serverTimestamp() }).catch(() => {});
-    const loaded = new Set(S.tx.filter((t) => t.importKey).map((t) => t.importKey));
-    const same = {};
-    for (const t of S.tx) if (t.type === "expense" && !String(t.importKey || "").startsWith("remont:")) { const k = `${t.date}|${Math.round(t.amount)}`; same[k] = (same[k] || 0) + 1; }
-    let already = 0;
-    const rows = [];
-    for (const e of d.exp) {
-      const [id, date, amt, m, name, obj, stage] = e || [];
-      if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !+amt) continue;
-      const key = "remont:" + id;
-      if (loaded.has(key)) { already++; continue; }
-      const r = { key, date, amt: Math.round(Math.abs(+amt) * 100) / 100, type: +amt < 0 ? "income" : "expense", m: m === "c" ? "cash" : "bank", name: String(name || ""), obj: String(obj || ""), stage: String(stage || ""), on: true, dup: "" };
-      const k = `${date}|${Math.round(r.amt)}`;
-      if (r.type === "expense" && same[k]) { same[k]--; r.on = false; r.dup = "похоже, уже есть (например, из выписки)"; }
-      rows.push(r);
-    }
-    rows.sort((a, b) => b.date.localeCompare(a.date));
-    const sheet = h("div", { class: "sheet tall" });
-    const listBox = h("div", {}), sumBox = h("div", { style: "margin-top:10px" }), errBox = h("div", {});
-    const saveBtn = h("button", { type: "button", class: "block", onclick: () => save() }, "");
-    const accSel = (val, set) => {
-      const sl = h("select", {}, [h("option", { value: "" }, "— не менять остатки —"), ...accs.map((a) => h("option", { value: a.id, selected: a.id === val }, `${a.name} · ${fmtMoney(a.balance, a.currency)}`))]);
-      sl.addEventListener("change", () => set(sl.value));
-      return sl;
-    };
-    function draw() {
-      const on = rows.filter((r) => r.on);
-      sumBox.replaceChildren(
-        h("div", { class: "row small-text" }, h("div", { class: "grow" }, `Новых: ${rows.length}, к переносу: ${on.length}`),
-          h("span", { class: "num neg" }, "−" + fmtMoney(sum(on.filter((r) => r.type === "expense").map((r) => r.amt)), "KZT", 0))),
-        already ? h("div", { class: "muted small-text" }, `Уже перенесено раньше: ${already} — повторно не добавятся`) : "");
-      listBox.replaceChildren(...rows.map((r) => h("div", { class: "imp-row" + (r.on ? "" : " off") },
-        h("input", { type: "checkbox", checked: r.on, "aria-label": "Перенести", onchange: (e) => { r.on = e.target.checked; draw(); } }),
-        h("div", { style: "min-width:0" }, h("div", { class: "ellipsis", style: "font-weight:600" }, r.name || "Расход на ремонт"),
-          h("div", { class: "muted small-text" }, [dayLabel(r.date), objName(r.obj), r.m === "cash" ? "наличные" : "банк", r.dup].filter(Boolean).join(" · "))),
-        h("div", { class: "num " + (r.type === "income" ? "pos" : "neg"), style: "font-weight:600;white-space:nowrap" }, (r.type === "income" ? "+" : "−") + fmtMoney(r.amt, "KZT")))));
-      saveBtn.textContent = on.length ? `Перенести ${on.length} ${plural(on.length, "операцию", "операции", "операций")}` : "Готово";
-    }
-    async function save() {
-      const on = rows.filter((r) => r.on);
-      if (!on.length) { closeModal(); toast(rows.length ? "Ничего не перенесено" : "Новых расходов нет — всё уже перенесено"); return; }
-      saveBtn.disabled = true; saveBtn.textContent = "Сохраняю…"; errBox.replaceChildren();
-      try { localStorage.setItem("mf_remont_map_" + S.viewUid, JSON.stringify({ bank: accB, cash: accC, obj: objAsset })); } catch (e) {}
-      try {
-        const col = F.collection(db, "users", S.viewUid, "transactions");
-        const now = Date.now(), agg = {};
-        const docs = on.map((r, i) => {
-          const a = accs.find((x) => x.id === (r.m === "cash" ? accC : accB)) || null;
-          let amount = r.amt, currency = "KZT", accountId = a ? a.id : null, note = `${objName(r.obj)} · ${r.name}`;
-          if (a && a.currency !== "KZT") { const c = convert(r.amt, "KZT", a.currency); if (c == null) accountId = null; else { amount = Math.round(c * 100) / 100; currency = a.currency; note += ` (${fmtMoney(r.amt, "KZT")})`; } }
-          const flat = r.type === "expense" && objAsset[r.obj] ? flats.find((x) => x.id === objAsset[r.obj]) : null;
-          const t = { type: r.type, amount, currency, date: r.date, category: r.type === "expense" ? "Ремонт квартир" : "Возврат за ремонт", accountId, toAccountId: null, toAmount: null,
-            note: note.slice(0, 200), importKey: r.key, src: "remont", noBal: !accountId, ts: now - i, createdAt: F.serverTimestamp(), createdBy: S.user.uid };
-          if (flat) { t.assetId = flat.id; t.assetAmount = Math.round((convert(r.amt, "KZT", flat.currency || "KZT") ?? r.amt) * 100) / 100; }
-          for (const [id, delta, sec] of txEffects(t)) { const k = (sec || "accounts") + "|" + id; agg[k] = (agg[k] || 0) + delta; }
-          return t;
-        });
-        for (let i = 0; i < docs.length; i += 400) { const b = F.writeBatch(db); docs.slice(i, i + 400).forEach((t) => b.set(F.doc(col), t)); await b.commit(); }
-        const b2 = F.writeBatch(db); let n = 0;
-        for (const [k, delta] of Object.entries(agg)) {
-          const [sec, id] = k.split("|");
-          if (!delta || !S.data[sec].some((x) => x.id === id)) continue;
-          b2.update(F.doc(db, "users", S.viewUid, sec, id), { [sec === "assets" ? "value" : "balance"]: F.increment(Math.round(delta * 100) / 100), updatedAt: F.serverTimestamp() }); n++;
-        }
-        if (n) await b2.commit();
-        await logEdit("transactions", "remont", "create", `ремонт: ${docs.length} операций`);
-        closeModal(); S.tab = "expenses"; S.txFilter = "all"; S.txShow = 60; render(); window.scrollTo(0, 0);
-        toast(`✓ Перенесено из «Ремонт — учёт»: ${docs.length}`);
-      } catch (e) { saveBtn.disabled = false; draw(); errBox.replaceChildren(h("div", { class: "err" }, errText(e))); }
-    }
-    draw();
-    sheet.replaceChildren(sheetHead("🏗️ Из «Ремонт — учёт»"),
-      objs.some((o) => !o.arch) ? h("div", { class: "card", style: "margin:0 0 6px;padding:10px 12px" }, objs.filter((o) => !o.arch).map((o) => h("div", { class: "row small-text", style: "margin:3px 0" },
-        h("div", { class: "grow ellipsis" }, o.name), h("span", { class: "num" }, `оплачено ${fmtMoney(o.paid, "KZT", 0)} из ${fmtMoney(o.budget, "KZT", 0)}`)))) : "",
-      h("label", {}, "Оплаты через банк — с какого счёта"), accSel(accB, (v) => { accB = v; }),
-      h("label", {}, "Оплаты наличными — с какого счёта"), accSel(accC, (v) => { accC = v; }),
-      h("div", { class: "hint" }, "Если банковские оплаты уже пришли из выписки — оставьте «не менять остатки». Повторы снимаются сами."),
-      flats.length && objs.length ? h("div", {}, h("label", {}, "Добавлять ремонт к стоимости квартиры"),
-        ...objs.map((o) => {
-          const sl = h("select", {}, [h("option", { value: "" }, "Нет — просто расход"), ...flats.map((a) => h("option", { value: a.id, selected: objAsset[o.id] === a.id }, a.name))]);
-          sl.addEventListener("change", () => { objAsset[o.id] = sl.value; });
-          return h("div", { class: "row", style: "margin-top:6px;gap:8px" }, h("div", { class: "grow small-text ellipsis" }, o.name), h("div", { style: "width:55%" }, sl));
-        }),
-        h("div", { class: "hint" }, "Тогда стоимость квартиры в активах вырастет на сумму ремонта: деньги не пропали, а превратились в ремонт.")) : "",
-      sumBox, listBox, errBox, h("div", { class: "sticky-foot" }, saveBtn));
-    modalRoot.replaceChildren(h("div", { class: "overlay" }, sheet));
-    document.body.style.overflow = "hidden";
+    await logEdit("transactions", "remont", "delete", `ремонт убран из общих расходов: ${list.length}`);
+  }
+  function remontMixedCard() {
+    const list = remontMixed();
+    if (!list.length) return null;
+    const total = sum(list.filter((t) => t.type === "expense").map((t) => toBase(t.amount, t.currency) || 0));
+    let armed = false;
+    const btnEl = h("button", { class: "block", onclick: () => {
+      if (!armed) { armed = true; btnEl.textContent = "Точно убрать? Нажмите ещё раз"; return; }
+      btnEl.disabled = true; btnEl.textContent = "Убираю…";
+      unmixRemont().then(() => toast(`✓ Расходы на ремонт убраны из общих: ${list.length}`)).catch((e) => { btnEl.disabled = false; btnEl.textContent = "Убрать из общих расходов"; toast("⚠️ " + errText(e)); });
+    } }, "Убрать из общих расходов");
+    return h("div", { class: "card", style: "border-color:#f0d9a8;background:#fffaf0" },
+      h("b", {}, `⚠️ ${list.length} ${plural(list.length, "расход", "расхода", "расходов")} на ремонт попали в общие`),
+      h("p", { class: "muted small-text", style: "margin:4px 0 0" }, `На ${fmtMoney(total, baseCur(), 0)}. Их можно убрать: остатки счетов и стоимость квартир вернутся как было, а сами расходы останутся видны здесь, в разделе ремонта.`),
+      btnEl);
+  }
+  function remontTotals() {
+    const r = S.remont || {}, objs = (r.objs || []).filter((o) => !o.arch);
+    return { objs, budget: sum(objs.map((o) => o.budget || 0)), paid: sum(objs.map((o) => o.paid || 0)) };
+  }
+  function remontHomeCard() {
+    if (!S.remont && !remontMixed().length) return null;
+    const T = remontTotals();
+    return h("div", { class: "card tap", onclick: () => { S.tab = "remont"; render(); window.scrollTo(0, 0); } },
+      h("div", { class: "row" }, h("div", { class: "ico" }, "🏗️"),
+        h("div", { class: "grow" }, h("b", {}, "Ремонт квартир"),
+          h("div", { class: "muted small-text" }, S.remont ? `оплачено ${fmtMoney(T.paid, "KZT", 0)} из ${fmtMoney(T.budget, "KZT", 0)} · отдельно от бюджета` : "есть расходы, попавшие в общие")),
+        h("span", { class: "muted small-text" }, "→")));
   }
   function remontCard() {
-    const r = S.remont;
-    if (!r && !S.isAdmin) return null;
-    const objs = ((r && r.objs) || []).filter((o) => !o.arch);
+    if (S.remont || remontMixed().length) return h("div", { class: "card tap", onclick: () => { S.tab = "remont"; render(); window.scrollTo(0, 0); } },
+      h("div", { class: "row" }, h("div", { class: "ico" }, "🏗️"), h("div", { class: "grow" }, h("b", {}, "Ремонт квартир"), h("div", { class: "muted small-text" }, "ведётся отдельно, только для наблюдения")), h("span", { class: "muted small-text" }, "→")));
+    if (!S.isAdmin) return null;
     return h("div", { class: "card" },
-      h("div", { class: "card-head" }, h("h2", {}, "🏗️ Ремонт квартир"), h("button", { class: "add", onclick: openRemontPaste }, r ? "Обновить" : "Связать")),
-      objs.length ? objs.map((o) => h("div", { class: "item" },
-        h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, o.name), h("b", { class: "num" }, fmtMoney(o.paid, "KZT", 0))),
-        h("div", { class: o.budget && o.paid > o.budget ? "bar over" : "bar" }, h("span", { style: `width:${o.budget ? Math.max(2, Math.min(100, o.paid / o.budget * 100)) : 100}%` })),
-        h("div", { class: "muted small-text" }, o.budget ? `бюджет ${fmtMoney(o.budget, "KZT", 0)} · ${o.paid > o.budget ? "перерасход " + fmtMoney(o.paid - o.budget, "KZT", 0) : "осталось " + fmtMoney(o.budget - o.paid, "KZT", 0)}` : "бюджет не задан")))
-        : h("div", { class: "empty" }, "Расходы из «Ремонт — учёт» можно переносить сюда: откройте его, «Сводка» → карточка «В «Мои финансы»» → «Отправить»."),
-      r && h("div", { class: "muted small-text", style: "margin-top:6px" }, `Данные «Ремонт — учёт» от ${fmtDay(ymd(new Date(r.at || Date.now())))}`),
-      S.isAdmin && h("p", { class: "small-text", style: "margin:6px 0 0" }, h("a", { href: REMONT_APP, target: "_blank", rel: "noopener" }, "Открыть «Ремонт — учёт» ↗")));
+      h("div", { class: "card-head" }, h("h2", {}, "🏗️ Ремонт квартир"), h("button", { class: "add", onclick: openRemontPaste }, "Связать")),
+      h("p", { class: "muted small-text", style: "margin:0" }, "Расходы из «Ремонт — учёт» можно смотреть здесь — отдельно, без смешивания с личными расходами."));
+  }
+  function viewRemont() {
+    const base = "KZT", r = S.remont;
+    const head = [
+      h("button", { class: "small ghost", style: "margin-bottom:8px", onclick: () => { S.tab = "home"; render(); window.scrollTo(0, 0); } }, "‹ Назад"),
+      h("h1", {}, "🏗️ Ремонт квартир"),
+      h("p", { class: "muted small-text" }, "Только для наблюдения. Эти расходы ведутся в «Ремонт — учёт» и не входят в ваши доходы и расходы, план, отчёты, остатки счетов и капитал."),
+      remontMixedCard()
+    ];
+    if (!r) return [...head, h("div", { class: "card" },
+      h("p", { class: "muted small-text", style: "margin-top:0" }, "Откройте «Ремонт — учёт» → «Сводка» → карточка «В «Мои финансы»» → «Отправить». Или нажмите там «Код» и вставьте его сюда."),
+      h("button", { class: "block", onclick: openRemontPaste }, "Вставить код"))];
+    const T = remontTotals();
+    const exp = Array.isArray(r.exp) ? r.exp : [];
+    const objName = (id) => ((r.objs || []).find((o) => o.id === id) || {}).name || "Объект";
+    const left = T.budget - T.paid;
+    const kpi = (label, v, cls) => h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, label), h("div", { class: "v num" + (cls ? " " + cls : "") }, fmtMoney(v, base, 0)));
+    // по объектам
+    const objCards = T.objs.map((o) => {
+      const ex = exp.filter((e) => e.o === o.id);
+      const bank = sum(ex.filter((e) => e.m !== "c").map((e) => e.s)), cash = sum(ex.filter((e) => e.m === "c").map((e) => e.s));
+      const last = ex.map((e) => e.d).sort().pop();
+      const over = o.budget && o.paid > o.budget;
+      return h("div", { class: "item tap", onclick: () => { S.remontObj = S.remontObj === o.id ? "" : o.id; S.remontShow = 40; render(); } },
+        h("div", { class: "row" }, h("div", { class: "grow ellipsis", style: "font-weight:600" }, o.name), h("b", { class: "num" }, fmtMoney(o.paid, base, 0))),
+        h("div", { class: over ? "bar over" : "bar" }, h("span", { style: `width:${o.budget ? Math.max(2, Math.min(100, o.paid / o.budget * 100)) : 100}%` })),
+        h("div", { class: "muted small-text" }, o.budget ? `бюджет ${fmtMoney(o.budget, base, 0)} · ${over ? "перерасход " + fmtMoney(o.paid - o.budget, base, 0) : "осталось " + fmtMoney(o.budget - o.paid, base, 0)}` : "бюджет не задан"),
+        ex.length > 0 && h("div", { class: "muted small-text" }, `банк ${fmtMoney(bank, base, 0)} · наличные ${fmtMoney(cash, base, 0)}${last ? " · последняя оплата " + dayLabel(last) : ""}`));
+    });
+    // по месяцам
+    const byM = {};
+    for (const e of exp) { const k = e.d.slice(0, 7); byM[k] = (byM[k] || 0) + e.s; }
+    const months = Object.keys(byM).sort().reverse().slice(0, 6);
+    const maxM = Math.max(1, ...months.map((k) => byM[k]));
+    // список
+    const list = exp.filter((e) => !S.remontObj || e.o === S.remontObj).sort((x, y) => y.d.localeCompare(x.d));
+    const show = S.remontShow || 40;
+    const objsWithExp = (r.objs || []).filter((o) => exp.some((e) => e.o === o.id));
+    return [
+      ...head,
+      h("div", { class: "kpis" }, kpi("Бюджет ремонта", T.budget), kpi("Оплачено", T.paid), kpi(left >= 0 ? "Осталось по бюджету" : "Перерасход", Math.abs(left), left < 0 ? "neg" : ""),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Данные от"), h("div", { class: "v", style: "font-size:15px" }, fmtDay(ymd(new Date(r.at || Date.now())))),
+          h("div", { class: "d" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); openRemontPaste(); } }, "обновить")))),
+      h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "По объектам")), objCards.length ? objCards : h("div", { class: "empty" }, "Активных объектов нет")),
+      months.length > 0 && h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Оплачено по месяцам")),
+        months.map((k) => h("div", { style: "margin:6px 0" },
+          h("div", { class: "row small-text" }, h("div", { class: "grow" }, `${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`), h("span", { class: "num" }, fmtMoney(byM[k], base, 0))),
+          h("div", { class: "bar" }, h("span", { style: `width:${Math.max(2, Math.round(Math.max(0, byM[k]) / maxM * 100))}%` }))))),
+      h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", {}, `Расходы (${list.length})`)),
+        objsWithExp.length > 1 && h("div", { class: "chips", style: "margin-bottom:6px" },
+          h("button", { class: "chip" + (!S.remontObj ? " on" : ""), onclick: () => { S.remontObj = ""; S.remontShow = 40; render(); } }, "Все"),
+          objsWithExp.map((o) => h("button", { class: "chip" + (S.remontObj === o.id ? " on" : ""), onclick: () => { S.remontObj = o.id; S.remontShow = 40; render(); } }, o.name))),
+        list.length ? list.slice(0, show).map((e) => h("div", { class: "item" },
+          h("div", { class: "row" },
+            h("div", { class: "grow", style: "min-width:0" }, h("div", { class: "ellipsis" }, e.n || "Расход на ремонт"),
+              h("div", { class: "muted small-text" }, [dayLabel(e.d), objName(e.o), e.g, e.m === "c" ? "наличные" : "банк"].filter(Boolean).join(" · "))),
+            h("b", { class: "num" + (e.s < 0 ? " pos" : "") }, (e.s < 0 ? "+" : "") + fmtMoney(Math.abs(e.s), base, 0)))))
+          : h("div", { class: "empty" }, "Расходов нет"),
+        list.length > show && h("button", { class: "block ghost", onclick: () => { S.remontShow = show + 60; render(); } }, `Показать ещё (${list.length - show})`))
+    ];
   }
 
   // ---------- вкладка «План» ----------
@@ -2691,6 +2688,7 @@ async function start() {
     else if (S.tab === "expenses") body = [banner(), viewExpenses()];
     else if (S.tab === "reports") body = [banner(), viewReports()];
     else if (S.tab === "plan") body = [banner(), viewPlan()];
+    else if (S.tab === "remont") body = [banner(), viewRemont()];
     else body = [banner(), viewHome()];
     const canAdd = S.tab === "expenses" && S.viewUid && S.loaded.accounts;
     show(body, canAdd && h("button", { class: "fab", onclick: () => openTxForm(null, S.tab === "expenses" && S.txFilter === "income" ? "income" : "expense") }, "+ Расход / доход"), h("nav", {}, h("div", { class: "inner" },
@@ -2781,6 +2779,7 @@ async function start() {
       !wait && monthCard(),
       !wait && importCard(),
       !wait && capPlanHomeCard(),
+      !wait && remontHomeCard(),
       !wait && goalsHomeCard(),
       ratesCard()
     ];
