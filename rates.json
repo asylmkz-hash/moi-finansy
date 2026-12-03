@@ -1,7 +1,7 @@
 {
   "source": "KASE",
   "note": "Средневзвешенные курсы биржевых торгов KASE; цены бумаг — KASE и Yahoo Finance",
-  "updated": "2026-12-02T12:24:35.144Z",
+  "updated": "2026-12-03T02:02:13.248Z",
   "kzt": {
     "USD": {
       "rate": 454.65,
@@ -41,7 +41,7 @@
       "date": "2026-12-02"
     },
     "KASE:HSBK": {
-      "price": 368.8,
+      "price": 368.78,
       "currency": "KZT",
       "date": "2026-12-02"
     },
@@ -51,17 +51,17 @@
       "date": "2026-12-02"
     },
     "KASE:KZTO": {
-      "price": 1350.98,
+      "price": 1348,
       "currency": "KZT",
       "date": "2026-12-02"
     },
     "KASE:KEGC": {
-      "price": 1534,
+      "price": 1530.5,
       "currency": "KZT",
       "date": "2026-12-02"
     },
     "KASE:KZAP": {
-      "price": 25300,
+      "price": 25318.95,
       "currency": "KZT",
       "date": "2026-12-02"
     },
@@ -71,12 +71,12 @@
       "date": "2026-12-02"
     },
     "KASE:CCBN": {
-      "price": 5511,
+      "price": 5518.4,
       "currency": "KZT",
       "date": "2026-12-02"
     },
     "KASE:AIRA": {
-      "price": 721,
+      "price": 721.98,
       "currency": "KZT",
       "date": "2026-12-02"
     },
@@ -111,34 +111,34 @@
       "date": "2026-12-02"
     },
     "YAHOO:AAPL": {
-      "price": 351.19,
+      "price": 350.95,
       "currency": "USD",
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     },
     "KASE:GDX_KZ": {
-      "price": 79.4,
+      "price": 79.17,
       "currency": "USD",
       "date": "2026-12-02"
     },
     "YAHOO:IBIT": {
-      "price": 34.19,
+      "price": 33.72,
       "currency": "USD",
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     },
     "YAHOO:SLV": {
-      "price": 39.02,
+      "price": 40.25,
       "currency": "USD",
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     },
     "YAHOO:SPUS": {
-      "price": 55.61,
+      "price": 55.4,
       "currency": "USD",
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     },
     "YAHOO:URA": {
-      "price": 30.49,
+      "price": 30.66,
       "currency": "USD",
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     }
   }
 }
