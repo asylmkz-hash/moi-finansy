@@ -272,6 +272,8 @@ const F_ASSET = [
   { key: "dueDate", label: "Вернуть до", type: "date", show: (d) => d.category === "receivable" },
   { key: "purchaseValue", label: "Цена покупки", type: "number", show: (d) => d.category !== "receivable", half: true },
   { key: "purchaseDate", label: "Дата покупки", type: "date", show: (d) => d.category !== "receivable", half: true },
+  { key: "planIncome", label: "Доход в месяц", type: "number", half: true, placeholder: "аренда, дивиденды…" },
+  { key: "planCost", label: "Расходы в месяц", type: "number", half: true, placeholder: "налог, корм, коммуналка…" },
   { key: "note", label: "Заметка", type: "textarea" }
 ];
 const F_LIAB = [
@@ -850,6 +852,13 @@ const TARGET_KINDS = {
   debts: ["📉", "Все долги", "down"],
   liab: ["💳", "Один долг", "down"]
 };
+// отдача активов: [значок, заголовок группы, класс бейджа]
+const YIELD_ST = {
+  good: ["🟢", "Приносят доход", "active"], low: ["🟡", "Ниже цели", "pending"], none: ["🔴", "Не приносят дохода", "blocked"],
+  down: ["📉", "Дешевеют", "blocked"], nodata: ["⚪", "Нужны данные", "pending"]
+};
+// расходы, которые обычно относятся к содержанию имущества
+const ASSET_COST_CATS = new Set(["Жильё и коммуналка", "Авто", "Животные", "Налоги и сборы", "Дом и ремонт"]);
 const HORIZONS = [["short", "Краткосрочный план", "до 1 года"], ["mid", "Среднесрочный план", "от 1 до 5 лет"], ["long", "Долгосрочный план", "больше 5 лет"]];
 // связь с «Ремонт — учёт»: данные приходят в адресе после #remont= и сразу убираются из адреса
 const REMONT_APP = "https://asylmkz-hash.github.io/remont/";
@@ -963,7 +972,7 @@ async function start() {
     user: null, profile: null, isAdmin: false, tab: "home", users: [], audit: [], msg: null, armed: null,
     viewUid: null, viewProfile: null, data: { accounts: [], assets: [], liabilities: [], goals: [] }, loaded: {}, dataErr: null,
     tx: [], budget: {}, archive: {}, capTab: "assets", moreTab: "profile", txFilter: "expense", txShow: 60,
-    plans: {}, targets: [], remont: null, planTab: "budget", planKind: "month", planSel: null, remontObj: "", remontShow: 40,
+    plans: {}, targets: [], remont: null, planTab: "budget", planKind: "month", planSel: null, remontObj: "", remontShow: 40, snaps: {}, strategy: null, repMode: "money", capRep: { kind: "month", anchor: today() },
     rep: { kind: "month", anchor: today(), from: ymd(new Date(new Date().getFullYear(), 0, 1)), to: today() }
   });
   // операции слушаем с 1 января прошлого года; более ранние подгружаются по запросу
@@ -1063,6 +1072,14 @@ async function start() {
     }, () => { S.loaded.targets = true; render(); }));
     dataUnsubs.push(F.onSnapshot(F.doc(db, "users", uid, "settings", "remont"), (d) => {
       S.remont = (d.exists && d.exists() ? d.data() : null) || null; render();
+    }, () => {}));
+    S.snaps = {}; S.strategy = null;
+    dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, "snapshots"), (q) => {
+      S.snaps = {}; q.docs.forEach((d) => { S.snaps[d.id] = d.data(); });
+      S.loaded.snaps = true; render();
+    }, () => { S.loaded.snaps = true; render(); }));
+    dataUnsubs.push(F.onSnapshot(F.doc(db, "users", uid, "settings", "strategy"), (d) => {
+      S.strategy = (d.exists && d.exists() ? d.data() : null) || null; render();
     }, () => {}));
     for (const sec of ["accounts", "assets", "liabilities", "goals"]) {
       dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, sec), (q) => {
@@ -1239,7 +1256,7 @@ async function start() {
       if (last && acc(last)) d.accountId = last;
     }
     if (isNew && acc(d.accountId)) d.currency = acc(d.accountId).currency;
-    let confirmDel = false, showAll = false, customCat = false;
+    let confirmDel = false, showAll = false, customCat = false, linkOpen = false;
     let otherDate = !!d.date && d.date !== today() && d.date !== ymd(addDays(parseYmd(today()), -1));
     const box = h("div", {});
     const say = (cls, t) => box.replaceChildren(h("div", { class: cls }, t));
@@ -1315,6 +1332,16 @@ async function start() {
                 a.name, h("small", {}, " · " + fmtMoney(a.balance, a.currency))))),
             h("div", { class: "hint" }, d.accountId ? "Остаток этого счёта изменится сам" : "Без счёта остатки не меняются"));
         } else body.append(h("div", { class: "hint", style: "margin-top:10px" }, "Добавьте счета во вкладке «Капитал», чтобы остатки менялись сами"));
+        const targets = assetTargets();
+        const wantLink = d.forAsset || d.type === "income" || ASSET_COST_CATS.has(d.category) || linkOpen;
+        if (targets.length && wantLink) {
+          body.append(h("label", {}, d.type === "income" ? "Доход от какого актива?" : "Расход на содержание какого актива?"),
+            h("div", { class: "chips pick" },
+              h("button", { type: "button", class: "chip" + (!d.forAsset ? " on" : ""), onclick: redraw(() => { d.forAsset = null; }) }, "Не связан"),
+              targets.map(([key, name]) => h("button", { type: "button", class: "chip" + (d.forAsset === key ? " on" : ""), onclick: redraw(() => { d.forAsset = key; }) }, name))),
+            h("div", { class: "hint" }, d.forAsset ? "Учтётся в отдаче этого актива (Капитал → Отдача). Остатки это не меняет." : "Связка нужна, чтобы видеть, сколько приносит каждый актив"));
+        } else if (targets.length && d.type === "expense") body.append(h("p", { class: "small-text", style: "margin:8px 0 0" },
+          h("a", { href: "#", onclick: (e) => { e.preventDefault(); read(); linkOpen = true; draw(); } }, "🔗 Связать с активом (расход на содержание)")));
       }
       const t0 = today(), y0 = ymd(addDays(parseYmd(t0), -1));
       el.date = h("input", { type: "date", value: d.date || t0, style: "margin-top:8px" });
@@ -1352,6 +1379,8 @@ async function start() {
       } else {
         if (!d.category) return say("err", d.type === "expense" ? "Выберите, на что потратили." : "Выберите, откуда деньги.");
         Object.assign(data, { category: d.category, accountId: d.accountId || null, toAccountId: null, toAmount: null });
+        if (d.forAsset && assetTargets().some(([k]) => k === d.forAsset)) data.forAsset = d.forAsset;
+        else if (item && item.forAsset) data.forAsset = null;
         const flat = d.type === "expense" && d.category === "Ремонт квартир" && d.assetId && S.data.assets.find((a) => a.id === d.assetId);
         if (flat) { data.assetId = flat.id; data.assetAmount = Math.round((convert(d.amount, d.currency, flat.currency || d.currency) ?? d.amount) * 100) / 100; }
         else if (item && item.assetId) { data.assetId = null; data.assetAmount = null; }
@@ -2018,6 +2047,363 @@ async function start() {
     ];
   }
 
+
+  // ---------- капитал: история, отдача активов, стратегия, отчёты об исполнении ----------
+  const rnd = (v) => Math.round((+v || 0) * 100) / 100;
+  // активы и депозиты, к которым можно привязать доход или расход: [ключ, название]
+  function assetTargets() {
+    return [...S.data.assets.map((a) => ["assets:" + a.id, a.name]),
+      ...S.data.accounts.filter((a) => a.type === "deposit").map((a) => ["accounts:" + a.id, a.name])];
+  }
+  function strategy() {
+    const st = S.strategy || {};
+    return { targetYield: st.targetYield ?? 15, inflation: st.inflation ?? 9.2, cushionMonths: st.cushionMonths ?? 6, incomeShare: st.incomeShare ?? 80 };
+  }
+  // снимок капитала: всё в базовой валюте на дату
+  function snapState() {
+    const t = totals(), r = S.rates && S.rates.rates, base = baseCur();
+    const it = (sec, x, c, v) => ({ s: sec, id: x.id, n: String(x.name || "").slice(0, 60), c: c || "", v: rnd(toBase(v, x.currency) || 0) });
+    return {
+      at: today(), base, usd: r && r.USD && r[base] ? rnd(r[base] / r.USD) : null,
+      money: rnd(t.money), assets: rnd(t.assets), debt: rnd(t.debt), net: rnd(t.net),
+      byCat: Object.fromEntries(Object.entries(t.byCat).map(([k, v]) => [k, rnd(v)])),
+      items: [...S.data.accounts.map((a) => it("accounts", a, a.type, a.balance || 0)), ...S.data.assets.map((a) => it("assets", a, a.category || "other", assetValue(a))),
+        ...S.data.liabilities.map((l) => it("liabilities", l, l.kind, l.balance || 0))]
+    };
+  }
+  let snapBusy = false, snapMark = "";
+  // раз в день (и при заметном изменении) обновляем снимок текущего месяца: open — первое состояние месяца, close — последнее
+  function maybeSnapshot() {
+    if (snapBusy || viewingOther() || S.locked || !S.viewUid || !S.loaded.snaps || !S.loaded.accounts || !S.loaded.assets || !S.loaded.liabilities || !(S.rates && S.rates.rates)) return;
+    if (!S.data.accounts.length && !S.data.assets.length && !S.data.liabilities.length) return;
+    if (totals().miss.length) return;
+    const st = snapState(), mid = monthId(parseYmd(st.at)), cur = S.snaps[mid];
+    const mark = mid + "|" + st.at + "|" + Math.round(st.net);
+    if (mark === snapMark) return;
+    if (cur && cur.close && cur.close.at === st.at && Math.abs((cur.close.net || 0) - st.net) < 1) { snapMark = mark; return; }
+    snapMark = mark; snapBusy = true;
+    const data = cur && cur.open ? { close: st, updatedAt: F.serverTimestamp() } : { open: st, close: st, updatedAt: F.serverTimestamp() };
+    F.setDoc(F.doc(db, "users", S.viewUid, "snapshots", mid), data, { merge: true }).catch(() => {}).finally(() => { snapBusy = false; });
+  }
+  // все сохранённые состояния капитала по дате
+  function snapStates() {
+    const out = [];
+    for (const sn of Object.values(S.snaps || {})) for (const st of [sn.open, sn.close]) if (st && st.at) out.push(st);
+    return out.sort((a, b) => a.at.localeCompare(b.at));
+  }
+  // точки стоимости одной позиции: покупка, ручные изменения, снимки
+  function itemPoints(sec, it) {
+    const pts = [], cur = it.currency || baseCur();
+    if (sec === "assets" && it.purchaseValue > 0 && it.purchaseDate) pts.push([it.purchaseDate, toBase(it.purchaseValue, cur), "покупка"]);
+    if (!(sec === "assets" && it.category === "securities") && Array.isArray(it.history))
+      for (const x of it.history) if (x && x.d && x.v != null) pts.push([x.d, toBase(x.v, cur), "оценка"]);
+    for (const st of snapStates()) { const x = (st.items || []).find((i) => i.s === sec && i.id === it.id); if (x) pts.push([st.at, x.v, "снимок"]); }
+    return pts.filter((x) => x[1] != null && Number.isFinite(x[1])).sort((a, b) => a[0].localeCompare(b[0]));
+  }
+  const pointAt = (pts, date) => { let r = null; for (const x of pts) if (x[0] <= date) r = x; return r; };
+  // средние расходы в месяц за 3 последних полных месяца
+  function avgMonthlyExpense() {
+    const t = parseYmd(today()), from = ymd(new Date(t.getFullYear(), t.getMonth() - 3, 1)), to = ymd(new Date(t.getFullYear(), t.getMonth(), 0));
+    const list = txRange(from, to) || [];
+    return sumTx(list, "expense") / 3;
+  }
+  // отдача одной позиции за окно [from; to], в год
+  function perfItem(sec, it, from, to) {
+    const st = strategy(), live = to >= today();
+    const key = sec + ":" + it.id;
+    const pts = itemPoints(sec, it);
+    const vEnd = live ? (toBase(sec === "assets" ? assetValue(it) : (it.balance || 0), it.currency) || 0) : ((pointAt(pts, to) || [])[1] ?? null);
+    let start = pointAt(pts, from);
+    if (!start) start = pts.find((x) => x[0] > from && x[0] <= to) || null;
+    const startDate = start ? (start[0] > from ? start[0] : from) : from;
+    const years = Math.max(1 / 12, daysBetween(startDate, to) / 365);
+    const hist = !!start && daysBetween(start[0] > from ? start[0] : from, to) >= 60;
+    const flows = (txRange(from, to) || []).filter((t) => t.forAsset === key);
+    const incL = sum(flows.filter((t) => t.type === "income").map((t) => toBase(t.amount, t.currency) || 0));
+    const costL = sum(flows.filter((t) => t.type === "expense").map((t) => toBase(t.amount, t.currency) || 0));
+    let incYear = incL / years, costYear = costL / years, incSrc = incL ? "факт" : "";
+    if (!incL && it.planIncome > 0) { incYear = (toBase(it.planIncome, it.currency) || 0) * 12; incSrc = "план"; }
+    if (!incL && sec === "accounts" && it.rate > 0) { incYear = (vEnd || 0) * it.rate / 100; incSrc = `ставка ${fmtNum(it.rate)}%`; }
+    if (!costL && it.planCost > 0) costYear = (toBase(it.planCost, it.currency) || 0) * 12;
+    const growth = hist && vEnd != null ? vEnd - start[1] : null;
+    const growthYear = growth != null ? growth / years : 0;
+    const netYear = incYear - costYear + growthYear;
+    const baseV = hist && start[1] > 0 ? start[1] : (vEnd || 0);
+    const yieldPct = baseV > 0 ? netYear / baseV * 100 : null;
+    const changePct = hist && start[1] > 0 && vEnd != null ? (vEnd - start[1]) / start[1] * 100 : null;
+    let status;
+    if (!hist && incYear <= 0 && costYear <= 0) status = sec === "accounts" || it.category === "receivable" ? "none" : "nodata";
+    else if (changePct != null && changePct < -2 && netYear < 0) status = "down";
+    else if (yieldPct != null && yieldPct >= st.targetYield) status = "good";
+    else if (incYear > 0 || (yieldPct != null && yieldPct > 0)) status = "low";
+    else status = "none";
+    return { sec, it, key, name: it.name, vEnd: vEnd || 0, start, startDate, hist, years, incL, costL, incYear, costYear, incSrc, growth, growthYear, netYear, baseV, yieldPct, changePct, status, flows };
+  }
+  // всё, что должно приносить доход: имущество, депозиты и деньги без процентов одной строкой
+  function perfAll(from, to) {
+    const items = [...S.data.assets.map((a) => perfItem("assets", a, from, to)), ...S.data.accounts.filter((a) => a.type === "deposit").map((a) => perfItem("accounts", a, from, to))];
+    const plain = S.data.accounts.filter((a) => a.type !== "deposit");
+    const cash = sum(plain.map((a) => toBase(a.balance || 0, a.currency) || 0));
+    const cashInc = sum((txRange(from, to) || []).filter((t) => t.type === "income" && plain.some((a) => t.forAsset === "accounts:" + a.id)).map((t) => toBase(t.amount, t.currency) || 0));
+    return { items, cash, cashInc };
+  }
+  function debtCosts() {
+    const st = strategy();
+    return S.data.liabilities.map((l) => {
+      const bal = toBase(l.balance || 0, l.currency) || 0;
+      return { l, bal, rate: l.rate || 0, costYear: bal * (l.rate || 0) / 100, expensive: (l.rate || 0) > st.targetYield, noRate: !l.rate && bal > 0 && l.kind !== "personal" };
+    }).sort((a, b) => b.rate - a.rate);
+  }
+  // сводка по капиталу за 12 месяцев: доходность, подушка, правила, рекомендации
+  function capitalReview() {
+    const st = strategy(), base = baseCur(), t = totals();
+    const to = today(), from = ymd(addDays(parseYmd(to), -365));
+    const P = perfAll(from, to), debts = debtCosts();
+    const avgExp = avgMonthlyExpense();
+    const cushion = avgExp * st.cushionMonths;
+    const deposits = sum(P.items.filter((x) => x.sec === "accounts").map((x) => x.vEnd));
+    const idle = Math.max(0, P.cash - Math.max(0, cushion - deposits));
+    const known = P.items.filter((x) => x.status !== "nodata");
+    const capBase = sum(known.map((x) => x.baseV)) + P.cash;
+    const netYear = sum(known.map((x) => x.netYear)) + P.cashInc;
+    const avgYield = capBase > 0 ? netYear / capBase * 100 : null;
+    const earning = sum(P.items.filter((x) => x.status === "good" || x.status === "low").map((x) => x.vEnd));
+    const share = t.assets > 0 ? earning / t.assets * 100 : 0;
+    const by = (k) => P.items.filter((x) => x.status === k);
+    const lost = (v) => v * st.targetYield / 100;
+    // рост капитала за год по снимкам
+    const states = snapStates(), yearAgo = pointAt(states.map((x) => [x.at, x.net]), from);
+    const netGrowth = yearAgo && yearAgo[1] > 0 ? (t.net - yearAgo[1]) / yearAgo[1] * 100 : null;
+    const firstSnap = states[0] ? states[0].at : null;
+    const rules = [
+      { ok: P.cash + deposits >= cushion, title: `Подушка безопасности — ${st.cushionMonths} мес. расходов`,
+        text: avgExp > 0 ? `Нужно ${fmtMoney(cushion, base, 0)}, на счетах и депозитах ${fmtMoney(P.cash + deposits, base, 0)}` : "Появится, когда накопятся расходы за 3 месяца" },
+      { ok: idle <= t.assets * 0.05, title: "Свободные деньги работают",
+        text: idle > 0 ? `Без дохода лежит ${fmtMoney(idle, base, 0)} сверх подушки` : "Сверх подушки деньги без дела не лежат" },
+      { ok: share >= st.incomeShare, title: `Доходные активы — не меньше ${st.incomeShare}% капитала`, text: `Сейчас ${Math.round(share)}% (${fmtMoney(earning, base, 0)})` },
+      { ok: avgYield != null && avgYield >= st.targetYield, title: `Средняя доходность — не меньше ${fmtNum(st.targetYield)}% в год`,
+        text: avgYield != null ? `Сейчас ${fmtNum(Math.round(avgYield * 10) / 10)}% в год (с ростом стоимости)` : "Мало данных: заполните цену и дату покупки активов" },
+      { ok: !debts.some((d) => d.expensive), title: "Нет долгов дороже доходности активов",
+        text: debts.some((d) => d.expensive) ? debts.filter((d) => d.expensive).map((d) => `«${d.l.name}» ${fmtNum(d.rate)}%`).join(", ") : debts.length ? "Ставки по долгам ниже целевой доходности" : "Долгов нет" },
+      { ok: netGrowth == null ? null : netGrowth >= st.inflation, title: `Капитал растёт быстрее инфляции (${fmtNum(st.inflation)}%)`,
+        text: netGrowth != null ? `За год ${netGrowth >= 0 ? "+" : ""}${fmtNum(Math.round(netGrowth * 10) / 10)}%` : `Станет видно через год истории${firstSnap ? " (ведётся с " + fmtDay(firstSnap) + ")" : ""}` }
+    ];
+    const recs = [];
+    if (idle > Math.max(100000, t.assets * 0.02)) recs.push({ ico: "💰", text: `${fmtMoney(idle, base, 0)} на картах и наличными не приносят дохода (подушка ${fmtMoney(cushion, base, 0)} оставлена). На депозите под ${fmtNum(st.targetYield)}% это было бы ≈ ${fmtMoney(lost(idle), base, 0)} в год.` });
+    for (const d of debts.filter((x) => x.expensive)) recs.push({ ico: "💳", text: `Долг «${d.l.name}» под ${fmtNum(d.rate)}% дороже, чем приносят активы. Гасите его досрочно в первую очередь — это ≈ ${fmtMoney(d.costYear, base, 0)} процентов в год.` });
+    for (const x of by("none").filter((x) => x.vEnd >= t.assets * 0.02).sort((a, b) => b.vEnd - a.vEnd)) recs.push({ ico: "🔴", item: x, text: `«${x.name}» (${fmtMoney(x.vEnd, base, 0)}) не приносит дохода. Сдайте в аренду, продайте или переложите в доходный актив — иначе упускаете ≈ ${fmtMoney(lost(x.vEnd), base, 0)} в год.` });
+    for (const x of by("down")) recs.push({ ico: "📉", item: x, text: `«${x.name}» дешевеет: ${fmtNum(Math.round(x.changePct * 10) / 10)}% с ${fmtDay(x.start[0])}. Проверьте рыночную цену и решите — держать или продавать.` });
+    for (const x of by("low").filter((x) => x.vEnd >= t.assets * 0.02)) recs.push({ ico: "🟡", item: x, text: `«${x.name}» приносит ${x.yieldPct != null ? fmtNum(Math.round(x.yieldPct * 10) / 10) + "%" : "мало"} — ниже цели ${fmtNum(st.targetYield)}%. Поднимите доход, сократите расходы на содержание или замените актив.` });
+    if (by("nodata").length) recs.push({ ico: "⚪", text: `Для ${by("nodata").length} ${plural(by("nodata").length, "актива", "активов", "активов")} не хватает данных: укажите цену и дату покупки и доход в месяц (или привязывайте доходы к активу) — тогда отдача посчитается.` });
+    for (const d of debts.filter((x) => x.noRate)) recs.push({ ico: "❔", text: `У долга «${d.l.name}» не указана ставка — без неё не видно, сколько он стоит.` });
+    return { st, base, t, from, to, P, debts, avgExp, cushion, deposits, idle, avgYield, share, earning, netGrowth, firstSnap, rules, recs, by };
+  }
+  const pct1 = (v) => (v >= 0 ? "+" : "") + fmtNum(Math.round(v * 10) / 10) + "%";
+  function yieldRow(x) {
+    const base = baseCur(), [ico, , cls] = YIELD_ST[x.status];
+    const bits = [];
+    if (x.incYear > 0) bits.push(`доход ${fmtMoney(x.incYear, base, 0)}/год${x.incSrc && x.incSrc !== "факт" ? " (" + x.incSrc + ")" : ""}`);
+    if (x.costYear > 0) bits.push(`содержание ${fmtMoney(x.costYear, base, 0)}/год`);
+    if (x.growth != null) bits.push(`стоимость ${x.growth >= 0 ? "+" : "−"}${fmtMoney(Math.abs(x.growth), base, 0)} с ${fmtDay(x.start[0])}`);
+    if (!bits.length) bits.push(x.status === "nodata" ? "укажите цену покупки или доход" : "дохода нет");
+    return h("div", { class: "item tap", onclick: () => openPerfSheet(x) },
+      h("div", { class: "row" }, h("div", { class: "ico" }, ico),
+        h("div", { class: "grow", style: "min-width:0" },
+          h("div", { class: "row" }, h("div", { class: "grow ellipsis", style: "font-weight:600" }, x.name), h("span", { class: "num" }, fmtMoney(x.vEnd, base, 0))),
+          h("div", { class: "row small-text" }, h("div", { class: "grow muted ellipsis" }, bits.join(" · ")),
+            x.yieldPct != null && x.status !== "nodata" && h("span", { class: "badge " + cls }, `${pct1(x.yieldPct)} в год`)))));
+  }
+  function openPerfSheet(x) {
+    const base = baseCur();
+    const line = (a, b, cls) => h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow muted" }, a), h("b", { class: "num" + (cls ? " " + cls : "") }, b));
+    const sec = x.sec, it = x.it;
+    const sheet = h("div", { class: "sheet" },
+      sheetHead(`${YIELD_ST[x.status][0]} ${x.name}`),
+      h("div", { style: "margin-bottom:8px" }, h("span", { class: "badge " + YIELD_ST[x.status][2] }, YIELD_ST[x.status][1])),
+      line("Стоимость сейчас", fmtMoney(x.vEnd, base, 0)),
+      x.start && line(`Стоимость на ${fmtDay(x.start[0])} (${x.start[2]})`, fmtMoney(x.start[1], base, 0)),
+      x.growth != null && line("Изменение стоимости", `${x.growth >= 0 ? "+" : "−"}${fmtMoney(Math.abs(x.growth), base, 0)}${x.changePct != null ? " (" + pct1(x.changePct) + ")" : ""}`, x.growth < 0 ? "neg" : "pos"),
+      line("Доход в год", x.incYear > 0 ? fmtMoney(x.incYear, base, 0) + (x.incSrc && x.incSrc !== "факт" ? ` (${x.incSrc})` : "") : "нет"),
+      line("Расходы на содержание в год", x.costYear > 0 ? fmtMoney(x.costYear, base, 0) : "нет"),
+      line("Чистая отдача в год", `${x.netYear >= 0 ? "+" : "−"}${fmtMoney(Math.abs(x.netYear), base, 0)}`, x.netYear < 0 ? "neg" : ""),
+      x.yieldPct != null && line("Доходность", `${pct1(x.yieldPct)} в год (цель ${fmtNum(strategy().targetYield)}%)`),
+      h("p", { class: "muted small-text" }, "Отдача = доход − расходы на содержание + рост стоимости, за последние 12 месяцев в пересчёте на год. Доходы и расходы считаются, если в операции выбран этот актив."),
+      x.flows.length > 0 && h("div", { class: "card", style: "margin:6px 0;padding:8px 12px" }, x.flows.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((t) =>
+        h("div", { class: "row small-text", style: "margin:3px 0" }, h("div", { class: "grow ellipsis" }, `${dayLabel(t.date)} · ${t.category}`), h("span", { class: "num " + (t.type === "income" ? "pos" : "neg") }, (t.type === "income" ? "+" : "−") + fmtMoney(t.amount, t.currency, 0))))),
+      h("div", { class: "grid2", style: "margin-top:8px" },
+        h("button", { onclick: () => openTxForm(null, "income", { forAsset: x.key }) }, "+ Доход"),
+        h("button", { class: "ghost", onclick: () => openTxForm(null, "expense", { forAsset: x.key }) }, "+ Расход")),
+      h("button", { class: "block ghost", style: "margin-top:8px", onclick: () => openForm(sec, it) }, sec === "assets" ? "✏️ Цена покупки, доход в месяц…" : "✏️ Ставка депозита…"));
+    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
+    modalRoot.replaceChildren(overlay);
+    document.body.style.overflow = "hidden";
+  }
+  function viewYield() {
+    const wait = loadingOrError();
+    if (wait) return wait;
+    const R = capitalReview(), base = R.base, st = R.st;
+    const groups = ["good", "low", "none", "down", "nodata"].map((k) => [k, R.P.items.filter((x) => x.status === k).sort((a, b) => b.vEnd - a.vEnd)]).filter((g) => g[1].length);
+    return [
+      h("h1", {}, "Отдача капитала"),
+      h("p", { class: "muted small-text" }, "Сколько приносит каждый актив за 12 месяцев: доход минус расходы на содержание плюс рост стоимости."),
+      h("div", { class: "kpis" },
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Средняя доходность"), h("div", { class: "v num" + (R.avgYield != null && R.avgYield < st.targetYield ? " neg" : "") }, R.avgYield != null ? pct1(R.avgYield) : "—"), h("div", { class: "d muted" }, `цель ${fmtNum(st.targetYield)}%, инфляция ${fmtNum(st.inflation)}%`)),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Доходные активы"), h("div", { class: "v num" }, Math.round(R.share) + "%"), h("div", { class: "d muted" }, fmtMoney(R.earning, base, 0))),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Без дохода"), h("div", { class: "v num" + (R.by("none").length ? " neg" : "") }, String(R.by("none").length + R.by("down").length)), h("div", { class: "d muted" }, fmtMoney(sum([...R.by("none"), ...R.by("down")].map((x) => x.vEnd)), base, 0))),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Деньги без процентов"), h("div", { class: "v num" + (R.idle > 0 ? " neg" : "") }, fmtMoney(R.P.cash, base, 0)), h("div", { class: "d muted" }, R.idle > 0 ? `сверх подушки ${fmtMoney(R.idle, base, 0)}` : "в пределах подушки"))),
+      R.recs.length > 0 && h("div", { class: "card", style: "border-color:#f0d9a8;background:#fffaf0" },
+        h("div", { class: "card-head" }, h("h2", {}, "Что сделать")),
+        R.recs.slice(0, 8).map((r) => h("div", { class: "row", style: "margin:6px 0;align-items:flex-start" }, h("div", { class: "ico" }, r.ico), h("div", { class: "grow small-text" }, r.text)))),
+      groups.map(([k, list]) => h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", {}, `${YIELD_ST[k][0]} ${YIELD_ST[k][1]}`), h("span", { class: "muted small-text num" }, fmtMoney(sum(list.map((x) => x.vEnd)), base, 0))),
+        list.map(yieldRow))),
+      R.debts.length > 0 && h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", {}, "💳 Сколько стоят долги")),
+        R.debts.map((d) => h("div", { class: "item tap", onclick: () => openForm("liabilities", d.l) },
+          h("div", { class: "row" }, h("div", { class: "grow ellipsis", style: "font-weight:600" }, d.l.name), h("span", { class: "num neg" }, fmtMoney(d.bal, base, 0))),
+          h("div", { class: "row small-text" }, h("div", { class: "grow muted" }, d.rate ? `${fmtNum(d.rate)}% годовых ≈ ${fmtMoney(d.costYear, base, 0)} в год` : d.noRate ? "ставка не указана" : "без процентов"),
+            d.expensive && h("span", { class: "badge blocked" }, "гасить первым"))))),
+      h("p", { class: "muted small-text center" }, "Чтобы отдача считалась точнее: в операциях выбирайте актив («Доход от какого актива?»), а в активах укажите цену и дату покупки.")
+    ];
+  }
+  // ---------- стратегия ----------
+  function openStrategyForm() {
+    const st = strategy();
+    const f = (label, key, hint) => { const inp = h("input", { type: "text", inputmode: "decimal", value: fmtNum(st[key]) }); fields[key] = inp; return [h("label", {}, label), inp, hint ? h("div", { class: "hint" }, hint) : ""]; };
+    const fields = {}, box = h("div", {});
+    const sheet = h("form", { class: "sheet", onsubmit: (e) => {
+      e.preventDefault();
+      const v = Object.fromEntries(Object.entries(fields).map(([k, inp]) => [k, parseNum(inp.value)]));
+      if (Object.values(v).some((x) => x == null || Number.isNaN(x) || x < 0)) return box.replaceChildren(h("div", { class: "err" }, "Введите числа."));
+      background(F.setDoc(F.doc(db, "users", S.viewUid, "settings", "strategy"), { ...v, updatedAt: F.serverTimestamp() }), "✓ Стратегия сохранена");
+    } },
+      sheetHead("🧭 Моя стратегия"),
+      h("p", { class: "muted small-text" }, "Цель — чтобы каждый актив приносил прибыль не меньше целевой доходности, а капитал рос быстрее инфляции."),
+      f("Целевая доходность активов, % в год", "targetYield", "Ориентир — ставка по депозитам. Актив, который приносит меньше, выгоднее заменить."),
+      f("Инфляция, % в год", "inflation", "Капитал должен расти быстрее неё, иначе деньги теряют покупательную силу."),
+      f("Подушка безопасности, месяцев расходов", "cushionMonths", "Столько держим на счетах и депозитах на крайний случай. Всё сверху должно работать."),
+      f("Доля доходных активов, % не меньше", "incomeShare"),
+      box, h("button", { type: "submit", class: "block" }, "Сохранить"));
+    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
+    modalRoot.replaceChildren(overlay);
+    document.body.style.overflow = "hidden";
+  }
+  function rulesList(rules) {
+    return rules.map((r) => h("div", { class: "row", style: "margin:6px 0;align-items:flex-start" },
+      h("div", { class: "ico" }, r.ok == null ? "⏳" : r.ok ? "✅" : "⚠️"),
+      h("div", { class: "grow" }, h("div", { class: "small-text", style: "font-weight:600" }, r.title), h("div", { class: "muted small-text" }, r.text))));
+  }
+  function strategyCard() {
+    if (!S.loaded.assets || !S.loaded.accounts || !S.loaded.liabilities) return null;
+    const R = capitalReview(), okN = R.rules.filter((r) => r.ok).length;
+    return h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("div", {}, h("h2", {}, "🧭 Стратегия"), h("div", { class: "muted small-text" }, `выполняется ${okN} из ${R.rules.length} правил`)),
+        h("button", { class: "add", onclick: openStrategyForm }, "Настроить")),
+      rulesList(R.rules),
+      h("button", { class: "block ghost", style: "margin-top:6px", onclick: () => { S.tab = "capital"; S.capTab = "yield"; render(); window.scrollTo(0, 0); } }, "Отдача активов и что сделать →"));
+  }
+  function yieldHomeCard() {
+    if (!S.loaded.assets || !S.loaded.accounts || !S.loaded.liabilities || !S.data.assets.length) return null;
+    const R = capitalReview(), bad = R.by("none").length + R.by("down").length;
+    return h("div", { class: "card tap", onclick: () => { S.tab = "capital"; S.capTab = "yield"; render(); window.scrollTo(0, 0); } },
+      h("div", { class: "row" }, h("div", { class: "ico" }, "📈"),
+        h("div", { class: "grow" }, h("b", {}, "Отдача капитала"),
+          h("div", { class: "muted small-text" }, [R.avgYield != null ? `${pct1(R.avgYield)} в год (цель ${fmtNum(R.st.targetYield)}%)` : "посчитаю, когда будут данные", bad ? `без дохода: ${bad}` : "", R.idle > 0 ? `свободно ${fmtMoney(R.idle, R.base, 0)}` : ""].filter(Boolean).join(" · "))),
+        h("span", { class: "muted small-text" }, "→")));
+  }
+  // ---------- отчёт по капиталу за месяц / квартал / год ----------
+  function stateAt(date) {
+    const states = snapStates();
+    let r = null; for (const x of states) if (x.at <= date) r = x;
+    return r;
+  }
+  function viewCapReport() {
+    const wait = loadingOrError();
+    if (wait) return wait;
+    if (!S.loaded.snaps) return h("p", { class: "muted center", style: "padding:20px" }, "Загружаю историю капитала…");
+    const base = baseCur(), C = S.capRep, st = strategy();
+    const r = periodRange(C.kind, C.anchor);
+    const t0 = today(), live = r.to >= t0, endDate = live ? t0 : r.to;
+    const nav = [
+      h("div", { class: "seg" }, [["month", "Месяц"], ["quarter", "Квартал"], ["year", "Год"]].map(([k, tl]) => h("button", { class: C.kind === k ? "on" : "", onclick: () => { C.kind = k; C.anchor = today(); render(); } }, tl))),
+      h("div", { class: "period-nav" },
+        h("button", { "aria-label": "Назад", onclick: () => { C.anchor = shiftAnchor(C.kind, C.anchor, -1); render(); } }, "‹"),
+        h("div", { class: "lbl" }, r.label),
+        h("button", { "aria-label": "Вперёд", disabled: r.to >= t0, onclick: () => { C.anchor = shiftAnchor(C.kind, C.anchor, 1); render(); } }, "›"))
+    ];
+    const list = txRange(r.from, endDate);
+    if (!list) return [nav, h("p", { class: "muted center", style: "padding:20px" }, "Загружаю операции за этот период…")];
+    const startSt = stateAt(ymd(addDays(parseYmd(r.from), -1))) || (snapStates().find((x) => x.at >= r.from && x.at <= endDate) || null);
+    const endSt = live ? snapState() : stateAt(r.to);
+    const inc = sumTx(list, "income"), exp = sumTx(list, "expense"), saved = inc - exp;
+    const firstSnap = snapStates()[0];
+    const block = [];
+    if (startSt && endSt && startSt.at < endSt.at) {
+      const dNet = endSt.net - startSt.net, reval = dNet - saved;
+      const pct = startSt.net ? dNet / Math.abs(startSt.net) * 100 : null;
+      const years = Math.max(1 / 12, daysBetween(startSt.at, endSt.at) / 365);
+      const pctYear = pct != null ? pct / years : null;
+      block.push(h("div", { class: "kpis" },
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, `Капитал на ${fmtDay(startSt.at)}`), h("div", { class: "v num" }, fmtMoney(startSt.net, base, 0))),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, `Капитал на ${fmtDay(endSt.at)}`), h("div", { class: "v num" }, fmtMoney(endSt.net, base, 0))),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Изменение"), h("div", { class: "v num " + (dNet < 0 ? "neg" : "pos") }, `${dNet >= 0 ? "+" : "−"}${fmtMoney(Math.abs(dNet), base, 0)}`), pct != null && h("div", { class: "d " + (dNet < 0 ? "neg" : "pos") }, pct1(pct))),
+        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "В пересчёте на год"), h("div", { class: "v num " + (pctYear != null && pctYear < st.inflation ? "neg" : "pos") }, pctYear != null ? pct1(pctYear) : "—"), h("div", { class: "d muted" }, `инфляция ${fmtNum(st.inflation)}%`))));
+      block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Откуда изменение")),
+        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Сбережения (доходы − расходы)"), h("b", { class: "num " + (saved < 0 ? "neg" : "pos") }, `${saved >= 0 ? "+" : "−"}${fmtMoney(Math.abs(saved), base, 0)}`)),
+        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Переоценка (цены, курс, неучтённое)"), h("b", { class: "num " + (reval < 0 ? "neg" : "pos") }, `${reval >= 0 ? "+" : "−"}${fmtMoney(Math.abs(reval), base, 0)}`)),
+        h("p", { class: "muted small-text", style: "margin:6px 0 0" }, `Доходы ${fmtMoney(inc, base, 0)}, расходы ${fmtMoney(exp, base, 0)}.`)));
+      // по видам
+      const cats = [["Деньги на счетах", startSt.money, endSt.money, false], ...Object.keys(ASSET_CATS).map((k) => [ASSET_CATS[k], (startSt.byCat || {})[k] || 0, (endSt.byCat || {})[k] || 0, false]), ["Долги", startSt.debt, endSt.debt, true]]
+        .filter((c) => c[1] || c[2]);
+      const into = [], outOf = [];
+      for (const [nm, a, b, isDebt] of cats) { const d = b - a; if (Math.abs(d) < 1) continue; const good = isDebt ? d < 0 : d > 0; (good ? into : outOf).push([isDebt ? (d < 0 ? "Погашено долгов" : "Новые долги") : nm, Math.abs(d)]); }
+      block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "По видам активов")),
+        cats.map(([nm, a, b, isDebt]) => { const d = b - a; return h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, nm),
+          h("span", { class: "num muted", style: "margin-right:10px" }, fmtMoney(b, base, 0)),
+          h("b", { class: "num " + (Math.abs(d) < 1 ? "muted" : (isDebt ? d < 0 : d > 0) ? "pos" : "neg"), style: "min-width:90px;text-align:right" }, Math.abs(d) < 1 ? "0" : `${d > 0 ? "+" : "−"}${fmtMoney(Math.abs(d), base, 0)}`)); })));
+      block.push(h("div", { class: "grid2" },
+        h("div", { class: "card", style: "margin:0" }, h("h2", {}, "⬆️ Куда вложилось"), into.length ? into.map(([nm, v]) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis" }, nm), h("span", { class: "num pos" }, "+" + fmtMoney(v, base, 0)))) : h("div", { class: "muted small-text" }, "—")),
+        h("div", { class: "card", style: "margin:0" }, h("h2", {}, "⬇️ Что уменьшилось"), outOf.length ? outOf.map(([nm, v]) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis" }, nm), h("span", { class: "num neg" }, "−" + fmtMoney(v, base, 0)))) : h("div", { class: "muted small-text" }, "—"))));
+      // по позициям
+      const sMap = Object.fromEntries((startSt.items || []).map((i) => [i.s + ":" + i.id, i]));
+      const moves = (endSt.items || []).filter((i) => i.s !== "liabilities").map((i) => { const a = sMap[i.s + ":" + i.id]; return { n: i.n, d: i.v - (a ? a.v : 0), isNew: !a }; })
+        .concat((startSt.items || []).filter((i) => i.s !== "liabilities" && !(endSt.items || []).some((e) => e.s === i.s && e.id === i.id)).map((i) => ({ n: i.n, d: -i.v, gone: true })))
+        .filter((m) => Math.abs(m.d) >= 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 10);
+      if (moves.length) block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Что изменилось сильнее всего")),
+        moves.map((m) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis" }, m.n + (m.isNew ? " · новый" : m.gone ? " · выбыл" : "")), h("b", { class: "num " + (m.d < 0 ? "neg" : "pos") }, `${m.d > 0 ? "+" : "−"}${fmtMoney(Math.abs(m.d), base, 0)}`)))));
+    } else {
+      block.push(h("div", { class: "card" },
+        h("p", { class: "muted small-text", style: "margin:0" }, firstSnap ? `История капитала ведётся с ${fmtDay(firstSnap.at)}. Изменение за этот период появится, когда будет состояние на его начало.` : "История капитала начнётся сегодня: приложение каждый месяц запоминает стоимость всех активов и долгов."),
+        h("p", { class: "small-text", style: "margin:6px 0 0" }, `Доходы ${fmtMoney(inc, base, 0)}, расходы ${fmtMoney(exp, base, 0)}, сбережения ${saved >= 0 ? "+" : "−"}${fmtMoney(Math.abs(saved), base, 0)}.`)));
+    }
+    // отдача активов за период
+    const P = perfAll(r.from, endDate);
+    const aInc = sum(P.items.map((x) => x.incL)) + P.cashInc, aCost = sum(P.items.map((x) => x.costL));
+    const top = P.items.filter((x) => x.incL || x.costL).sort((a, b) => (b.incL - b.costL) - (a.incL - a.costL));
+    block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Что принесли активы")),
+      h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Доходы от активов"), h("b", { class: "num pos" }, "+" + fmtMoney(aInc, base, 0))),
+      h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Расходы на содержание"), h("b", { class: "num neg" }, "−" + fmtMoney(aCost, base, 0))),
+      top.slice(0, 8).map((x) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis muted" }, x.name), h("span", { class: "num" }, `${x.incL - x.costL >= 0 ? "+" : "−"}${fmtMoney(Math.abs(x.incL - x.costL), base, 0)}`))),
+      !top.length && h("p", { class: "muted small-text", style: "margin:4px 0 0" }, "В операциях этого периода активы не выбраны. Указывайте «Доход от какого актива?» — и здесь будет видно, что приносит доход.")));
+    // план и цели
+    const pid = C.kind === "month" ? monthId(parseYmd(r.from)) : C.kind === "year" ? r.from.slice(0, 4) : null;
+    const plan = pid && S.plans[pid];
+    if (plan) {
+      const pI = sum(Object.values(planConv(plan, plan.income))), pE = sum(Object.values(planConv(plan, plan.expense)));
+      block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Исполнение бюджета")),
+        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Доходы"), h("span", { class: "num" }, `${fmtMoney(inc, base, 0)} из ${fmtMoney(pI, base, 0)} (${pI ? Math.round(inc / pI * 100) : 0}%)`)),
+        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Расходы"), h("span", { class: "num" + (exp > pE ? " neg" : "") }, `${fmtMoney(exp, base, 0)} из ${fmtMoney(pE, base, 0)} (${pE ? Math.round(exp / pE * 100) : 0}%)`)),
+        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Отложено"), h("span", { class: "num" }, `${fmtMoney(saved, base, 0)} из ${fmtMoney(pI - pE, base, 0)}`))));
+    }
+    if (S.targets.length) block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Цели по капиталу")),
+      S.targets.map((tg) => ({ tg, i: targetInfo(tg) })).map(targetRow)));
+    const R = capitalReview();
+    block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "🧭 Стратегия сейчас"), h("button", { class: "add", onclick: openStrategyForm }, "Настроить")), rulesList(R.rules)));
+    if (R.recs.length) block.push(h("div", { class: "card", style: "border-color:#f0d9a8;background:#fffaf0" }, h("div", { class: "card-head" }, h("h2", {}, "Выводы и что сделать")),
+      R.recs.slice(0, 6).map((x) => h("div", { class: "row", style: "margin:6px 0;align-items:flex-start" }, h("div", { class: "ico" }, x.ico), h("div", { class: "grow small-text" }, x.text)))));
+    return [nav, ...block];
+  }
+
   // ---------- вкладка «План» ----------
   function viewPlan() {
     if (S.dataErr) return h("div", { class: "err" }, S.dataErr);
@@ -2125,6 +2511,7 @@ async function start() {
       return L;
     };
     return [
+      strategyCard(),
       h("div", { class: "card" },
         h("div", { class: "row small-text", style: "flex-wrap:wrap;gap:4px 14px" },
           h("span", {}, "Активы ", h("b", { class: "num" }, fmtMoney(t.assets, base, 0))),
@@ -2694,6 +3081,7 @@ async function start() {
     show(body, canAdd && h("button", { class: "fab", onclick: () => openTxForm(null, S.tab === "expenses" && S.txFilter === "income" ? "income" : "expense") }, "+ Расход / доход"), h("nav", {}, h("div", { class: "inner" },
       tabs.map(([id, title, ico]) => h("button", { class: S.tab === id ? "on" : "", "aria-label": title, onclick: () => { S.tab = id; S.msg = null; S.armed = null; render(); window.scrollTo(0, 0); } }, h("span", { class: "i", "aria-hidden": "true" }, ico), title)))));
     maybeRemont();
+    maybeSnapshot();
   }
 
   function banner() {
@@ -2779,6 +3167,7 @@ async function start() {
       !wait && monthCard(),
       !wait && importCard(),
       !wait && capPlanHomeCard(),
+      !wait && yieldHomeCard(),
       !wait && remontHomeCard(),
       !wait && goalsHomeCard(),
       ratesCard()
@@ -2919,11 +3308,15 @@ async function start() {
     if (S.dataErr) return h("div", { class: "err" }, S.dataErr);
     if (!S.loaded.tx) return h("p", { class: "muted center", style: "padding:20px" }, "Загружаю данные…");
     const base = baseCur();
+    const modeSeg = h("div", { class: "seg seg-big" }, [["money", "💸 Доходы и расходы"], ["capital", "💼 Капитал"]].map(([k, tl]) =>
+      h("button", { class: S.repMode === k ? "on" : "", onclick: () => { S.repMode = k; render(); } }, tl)));
+    if (S.repMode === "capital") return [h("h1", {}, "Отчёты"), modeSeg, viewCapReport()];
     const R = S.rep;
     const r = periodRange(R.kind, R.anchor, R.from, R.to);
     const kinds = [["week", "Неделя"], ["month", "Месяц"], ["quarter", "Квартал"], ["year", "Год"], ["custom", "Период"]];
     const header = [
       h("h1", {}, "Отчёты"),
+      modeSeg,
       h("div", { class: "seg" }, kinds.map(([k, t]) => h("button", { class: R.kind === k ? "on" : "", onclick: () => { R.kind = k; if (k !== "custom") R.anchor = today(); render(); } }, t))),
       R.kind === "custom"
         ? h("div", { class: "grid2", style: "margin-bottom:12px" },
@@ -3065,8 +3458,8 @@ async function start() {
 
   function viewCapital() {
     return [
-      h("div", { class: "seg" }, [["assets", "Активы"], ["debts", "Долги"], ["goals", "Накопления"]].map(([k, t]) => h("button", { class: S.capTab === k ? "on" : "", onclick: () => { S.capTab = k; render(); } }, t))),
-      S.capTab === "debts" ? viewDebts() : S.capTab === "goals" ? viewGoals() : viewAssets()
+      h("div", { class: "seg" }, [["assets", "Активы"], ["debts", "Долги"], ["yield", "Отдача"], ["goals", "Накопления"]].map(([k, t]) => h("button", { class: S.capTab === k ? "on" : "", onclick: () => { S.capTab = k; render(); } }, t))),
+      S.capTab === "debts" ? viewDebts() : S.capTab === "goals" ? viewGoals() : S.capTab === "yield" ? viewYield() : viewAssets()
     ];
   }
   function viewMore() {
