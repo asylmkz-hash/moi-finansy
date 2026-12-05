@@ -1,0 +1,32 @@
+name: Проверки
+
+# Перед каждым обновлением сайта прогоняем автоматические проверки приложения и Telegram-бота.
+on:
+  push:
+    branches: [main]
+    paths: ["index.html", "scripts/tg-bot.mjs", "tests/**", ".github/workflows/tests.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - run: npm ci
+      - name: Приложение (229 проверок)
+        run: node run.mjs ../index.html
+      - name: Telegram-бот
+        run: node tg-test.mjs

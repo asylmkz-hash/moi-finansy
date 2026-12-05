@@ -1,0 +1,31 @@
+name: Telegram-бот
+
+# Каждые 15 минут: принять сообщения боту, утром — напоминания, 1-го — отчёт, по понедельникам — копия данных.
+# Нужны секреты репозитория TG_TOKEN и FIREBASE_SA (Settings → Secrets and variables → Actions).
+# Пока их нет, запуск просто завершается.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tg-bot
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Бот
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: node scripts/tg-bot.mjs
