@@ -1,0 +1,3 @@
+bot/rules.gen.mjs
+node_modules/
+.wrangler/

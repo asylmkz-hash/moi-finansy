@@ -4,7 +4,7 @@ name: Проверки
 on:
   push:
     branches: [main]
-    paths: ["index.html", "scripts/tg-bot.mjs", "tests/**", ".github/workflows/tests.yml"]
+    paths: ["index.html", "scripts/**", "bot/**", "worker/**", "tests/**", ".github/workflows/tests.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -28,5 +28,7 @@ jobs:
       - run: npm ci
       - name: Приложение (229 проверок)
         run: node run.mjs ../index.html
-      - name: Telegram-бот
+      - name: Разбор сообщений бота
+        run: node parse-test.mjs
+      - name: Telegram-бот (GitHub и Cloudflare, голосовые)
         run: node tg-test.mjs

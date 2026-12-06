@@ -1,0 +1,13 @@
+# Cloudflare Worker для Telegram-бота. Деплоится автоматически: workflow «Бот на Cloudflare».
+name = "moi-finansy-bot"
+main = "worker/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[ai]
+binding = "AI"
+
+[triggers]
+# 04:00 UTC = 09:00 по Астане: утренние напоминания, 1-го числа — отчёт за месяц
+crons = ["0 4 * * *"]

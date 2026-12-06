@@ -1,11 +1,11 @@
 name: Telegram-бот
 
-# Каждые 15 минут: принять сообщения боту, утром — напоминания, 1-го — отчёт, по понедельникам — копия данных.
-# Нужны секреты репозитория TG_TOKEN и FIREBASE_SA (Settings → Secrets and variables → Actions).
-# Пока их нет, запуск просто завершается.
+# Еженедельная копия данных в Telegram (по понедельникам после 9:00).
+# Пока бот не перенесён на Cloudflare — ещё и запасной режим: забирает сообщения и шлёт утренние напоминания.
+# Нужны секреты TG_TOKEN и FIREBASE_SA.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node scripts/build-rules.mjs
       - name: Бот
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}

@@ -911,8 +911,9 @@ async function decodeRemont(raw) {
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
-const APP_VER = "2026-12-06";
+const APP_VER = "2026-12-06b";
 const CHANGES = [
+  ["🎤", "Telegram-бот понимает голосовые: «такси две тысячи пятьсот» — и отвечает за секунды. Можно несколько сразу: «такси 2500, кофе 900»"],
   ["🔁", "Регулярные платежи: зарплата, кредит, коммуналка, подписки — записываются сами или одним нажатием"],
   ["💳", "Кредиты: внести платёж (долг уменьшается сам), график платежей, расчёт досрочного погашения, напоминания"],
   ["⚡", "Быстрая запись: ссылка и команда Siri «Расход», на Android — «Поделиться» выпиской прямо в приложение"],
@@ -922,7 +923,7 @@ const CHANGES = [
   ["🧾", "Налоги: сроки, налог с продажи квартир, когда продажа станет без налога"],
   ["👨‍👩‍👧", "Семейный капитал — общий отчёт по всем (для главного)"],
   ["🖨", "PDF-отчёты, вход по Face ID / отпечатку, резервная копия данных"],
-  ["✈️", "Telegram-бот: расходы сообщением «такси 2500», утренние напоминания, отчёт за месяц, копия данных по понедельникам"]
+  ["✈️", "Telegram-бот: расходы сообщением, утренние напоминания в 9:00, отчёт за месяц, копия данных по понедельникам"]
 ];
 const BIO_KEY = (uid) => "mf_bio_" + uid;
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -2237,7 +2238,7 @@ async function start() {
         h("input", { type: "checkbox", checked: nf[key] !== false, style: "width:auto;margin:0", onchange: (e) => background(F.setDoc(tgRef(), { notify: { ...nf, [key]: e.target.checked } }, { merge: true }), "✓ Сохранено") }), label);
       const parts = [];
       if (linked) {
-        parts.push(h("p", { class: "small-text", style: "margin-top:0" }, `Подключён${d.name ? ": " + d.name : ""}. Пишите боту расходы обычным сообщением — «такси 2500», «продукты 12 300», «+500000 зарплата». Бот проверяет сообщения каждые 15 минут.`));
+        parts.push(h("p", { class: "small-text", style: "margin-top:0" }, `Подключён${d.name ? ": " + d.name : ""}. Пишите боту расходы сообщением — «такси 2500», «+500000 зарплата» — или говорите голосовым: «продукты двенадцать тысяч». Можно несколько сразу: «такси 2500, кофе 900».`));
         own && parts.push(h("label", {}, "Куда записывать"), accSel);
         parts.push(h("div", { style: "margin-top:8px" }, tog("daily", "Утром: платежи, план, налоги"), tog("monthly", "1-го числа: отчёт за месяц"), tog("backup", "По понедельникам: копия данных")));
         parts.push(h("button", { class: "ghost block small", style: "margin-top:8px", onclick: () => background(F.setDoc(tgRef(), { chatId: null }, { merge: true }).then(() => { box.replaceChildren(); card.querySelector(".badge")?.remove(); draw({ ...d, chatId: null }); }), "Бот отключён") }, "Отключить"));
@@ -2248,7 +2249,7 @@ async function start() {
               h("div", { class: "small-text" }, "Отправьте боту сообщение (код действует сутки):"),
               h("div", { style: "font-size:22px;font-weight:700;letter-spacing:1px;margin:6px 0" }, "/start " + code),
               bn ? h("a", { href: `https://t.me/${encodeURIComponent(bn)}?start=${code}`, target: "_blank", rel: "noopener", style: "display:block;text-align:center;padding:12px;border-radius:10px;background:var(--brand);color:#fff;font-weight:600;text-decoration:none" }, "Открыть бота в Telegram") : null,
-              h("div", { class: "muted small-text", style: "margin-top:6px" }, "Ответ придёт в течение 15 минут — бот проверяет сообщения по расписанию.")));
+              h("div", { class: "muted small-text", style: "margin-top:6px" }, "Бот ответит через несколько секунд.")));
         if (d.code && d.codeAt && Date.now() - Date.parse(d.codeAt) < 864e5) showCode(d.code, bot);
         const nameIn = h("input", { placeholder: "например, moi_finansy_bot", value: bot, "aria-label": "Имя бота" });
         parts.push(h("p", { class: "muted small-text", style: "margin-top:0" }, "Записывайте расходы одним сообщением в Telegram, получайте утренние напоминания о платежах, отчёт за месяц и копию данных."));
@@ -2268,7 +2269,8 @@ async function start() {
           h("li", {}, "В Telegram откройте @BotFather → /newbot → придумайте имя. Он пришлёт токен — никому его не показывайте."),
           h("li", {}, "Firebase → Настройки проекта → Сервисные аккаунты → «Создать закрытый ключ» — скачается JSON-файл."),
           h("li", {}, "GitHub → репозиторий moi-finansy → Settings → Secrets and variables → Actions → New secret: TG_TOKEN — токен бота, FIREBASE_SA — всё содержимое JSON-файла."),
-          h("li", {}, "Actions → «Telegram-бот» → Run workflow. Дальше бот работает сам каждые 15 минут."))));
+          h("li", {}, "Cloudflare (бесплатно): создайте API-токен по шаблону «Edit Cloudflare Workers» и добавьте в GitHub секреты CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID."),
+          h("li", {}, "GitHub → Actions → «Бот на Cloudflare» → Run workflow. После этого бот отвечает сразу и понимает голосовые."))));
       box.replaceChildren(...parts);
     };
     F.getDoc(tgRef()).then((snap) => draw(snap.exists() ? snap.data() : {})).catch(() => box.replaceChildren(h("p", { class: "muted small-text", style: "margin:0" }, "Не удалось загрузить настройки бота.")));
