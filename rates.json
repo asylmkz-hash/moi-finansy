@@ -1,7 +1,7 @@
 {
   "source": "KASE",
   "note": "Средневзвешенные курсы биржевых торгов KASE; цены бумаг — KASE и Yahoo Finance",
-  "updated": "2026-12-07T13:07:58.202Z",
+  "updated": "2026-12-07T16:49:39.799Z",
   "kzt": {
     "USD": {
       "rate": 459.02,
@@ -111,34 +111,34 @@
       "date": "2026-12-07"
     },
     "YAHOO:AAPL": {
-      "price": 345.87,
+      "price": 345.735,
       "currency": "USD",
-      "date": "2026-12-04"
+      "date": "2026-12-07"
     },
     "KASE:GDX_KZ": {
-      "price": 81.98,
+      "price": 81.52,
       "currency": "USD",
       "date": "2026-12-07"
     },
     "YAHOO:IBIT": {
-      "price": 27.55,
+      "price": 26.86,
       "currency": "USD",
-      "date": "2026-12-04"
+      "date": "2026-12-07"
     },
     "YAHOO:SLV": {
-      "price": 41.72,
+      "price": 40.505,
       "currency": "USD",
-      "date": "2026-12-04"
+      "date": "2026-12-07"
     },
     "YAHOO:SPUS": {
-      "price": 54.4,
+      "price": 53.39,
       "currency": "USD",
-      "date": "2026-12-04"
+      "date": "2026-12-07"
     },
     "YAHOO:URA": {
-      "price": 30.13,
+      "price": 29.365,
       "currency": "USD",
-      "date": "2026-12-04"
+      "date": "2026-12-07"
     }
   }
 }
