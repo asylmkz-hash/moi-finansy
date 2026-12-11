@@ -312,7 +312,9 @@ check("счёт определён по банку: Halyk", accS.value === "hal"
 check("остаток из выписки 431 200 предложен", M().replace(/\s/g, "").includes("Поставитьостатокизвыписки:431200"), M().slice(0, 400));
 const rowOf = (t) => $$("#modal .imp-row").find((r) => r.textContent.includes(t));
 check("Starbucks → Кафе, сумма в тенге", rowOf("STARBUCKS").querySelector("select").value === "Кафе и рестораны" && rowOf("STARBUCKS").textContent.replace(/\s/g, "").includes("12500"));
-check("пополнение без категории", rowOf("Пополнение").querySelector("select").value === "" && rowOf("Пополнение").querySelector("select").classList.contains("unc"));
+check("«Пополнение счета» — пополнение (перевод), а не доход", rowOf("Пополнение").querySelector("select").getAttribute("aria-label") === "Откуда пополнение" && M().includes("Пополнения и переводы между своими счетами: 1"));
+const popSel = rowOf("Пополнение").querySelector("select"); popSel.value = "__op"; popSel.dispatchEvent(new w.Event("change")); await tick();
+check("можно отметить как доход: без категории", rowOf("Пополнение").querySelector("select").value === "" && rowOf("Пополнение").querySelector("select").classList.contains("unc"));
 const skipSel = rowOf("Перевод с карты").querySelector("select"); skipSel.value = "__skip"; skipSel.dispatchEvent(new w.Event("change")); await tick();
 check("перевод между своими исключён", M().includes("к загрузке: 4") && btn("Загрузить 4 операции", $("#modal")));
 btn("Загрузить 4 операции", $("#modal")).click(); await tick(300);
@@ -408,12 +410,58 @@ $$(".item.tap").find((x) => x.textContent.includes("Лошади")).click(); awa
 field("Количество, голов").value = "12"; await submit();
 const horses = [...store.values()].find((d) => d.name === "Лошади");
 check("12 голов × 500 000 = 6 000 000 (раньше оставалось 5 000 000)", horses.value === 6000000, horses.value);
-// выписка: перевод с депозита без галочки
-await clickTab("Доход/расходы");
+// выписка Kaspi: пополнение с депозита — перевод между своими, депозит уменьшается, карта растёт
+store.set("users/U1/accounts/kgold", { name: "Kaspi Gold ₸", type: "card", balance: 10000, currency: "KZT" });
+store.set("users/U1/accounts/kdep", { name: "Kaspi Депозит", type: "deposit", balance: 1000000, currency: "KZT", rate: 14 });
+notify(); await tick(80);
+await clickTab("Главная"); await clickTab("Доход/расходы");
 await pickFile("samples/kaspi.pdf");
-const dep = rowOf("Депозита");
-check("«С Kaspi Депозита» — без галочки (перевод между своими)", dep && !dep.querySelector("input").checked && dep.textContent.includes("между своими"));
+const kSel = $$("#modal select")[0];
+check("счёт выписки Kaspi — карта, а не депозит", kSel.value !== "kdep", kSel.value);
+kSel.value = "kgold"; kSel.dispatchEvent(new w.Event("change")); await tick();
+const dep = rowOf("Депозита"), depSel = dep && dep.querySelector("select");
+check("«С Kaspi Депозита» загружается как пополнение с депозита", dep && dep.querySelector("input").checked && depSel.getAttribute("aria-label") === "Откуда пополнение" && depSel.value === "kdep", depSel && depSel.value);
+const sal = rowOf("зарплаты"), salSel = sal && sal.querySelector("select");
+check("зарплата через «Пополнение» — это доход", salSel && salSel.getAttribute("aria-label") !== "Откуда пополнение" && salSel.value === "Зарплата", salSel && salSel.value);
+const flatM = () => M().replace(/\s/g, "");
+check("перед загрузкой: остатки «было → станет»", flatM().includes("«KaspiGold₸»10000₸→85432₸") && flatM().includes("«KaspiДепозит»1000000₸→750000₸"), flatM().slice(0, 500));
+$$("#modal button").find((b) => /^Загрузить \d+/.test(b.textContent)).click(); await tick(300);
+const kx = [...store.values()].find((v) => v.type === "transfer" && v.src === "statement" && v.accountId === "kdep");
+check("перевод «депозит → Kaspi» сохранён", kx && kx.toAccountId === "kgold" && kx.amount === 250000 && kx.noBalAcc === "kgold", JSON.stringify(kx));
+check("остатки: Kaspi 85 432,10 из выписки, депозит 750 000", acc("Kaspi Gold ₸").balance === 85432.1 && acc("Kaspi Депозит").balance === 750000, `${acc("Kaspi Gold ₸").balance} ${acc("Kaspi Депозит").balance}`);
+check("пополнение с депозита не попало в доходы, зарплата — доход", ![...store.values()].some((v) => v.src === "statement" && v.type === "income" && /Депозита/.test(v.note)) && [...store.values()].some((v) => v.src === "statement" && v.type === "income" && v.category === "Зарплата" && v.amount === 100000));
+$$("#modal button").find((b) => /^(Позже|Хорошо)$/.test(b.textContent)).click(); await tick();
+await pickFile("samples/kaspi.pdf");
+check("повторная загрузка Kaspi: всё уже загружено", M().includes("к загрузке: 0"), M().slice(0, 200));
 $("#modal .x").click(); await tick();
+// CSV без остатка: пополнение увеличивает счёт, удаление возвращает
+fs.writeFileSync("/tmp/topup.csv", "Дата;Описание;Сумма;Валюта\n01.12.2025;Пополнение счета;50000;KZT\n02.12.2025;Оплата Glovo;-3000;KZT\n");
+await pickFile("/tmp/topup.csv");
+const tSel = $$("#modal select")[0]; tSel.value = "hal"; tSel.dispatchEvent(new w.Event("change")); await tick();
+const hal5 = acc("Halyk карта").balance;
+check("CSV: остаток по операциям, пополнение — на счёт", $$("#modal select")[1].value === "apply" && rowOf("Пополнение").querySelector("select").getAttribute("aria-label") === "Откуда пополнение");
+$$("#modal button").find((b) => /^Загрузить \d+/.test(b.textContent)).click(); await tick(300);
+check("пополнение увеличило Halyk: +50 000 − 3 000", acc("Halyk карта").balance === hal5 + 47000, `${hal5} → ${acc("Halyk карта").balance}`);
+const tp = [...store.values()].find((v) => v.type === "transfer" && v.note === "Пополнение счета" && v.toAccountId === "hal");
+check("пополнение сохранено как перевод на Halyk", tp && tp.accountId === null && !tp.noBalAcc, JSON.stringify(tp));
+$$("#modal button").find((b) => /^(Позже|Хорошо)$/.test(b.textContent)).click(); await tick();
+await clickTab("Главная"); await clickTab("Доход/расходы"); await seg("Все");
+const txItems0 = () => $$(".card").filter((c) => c.querySelector(".day-head")).flatMap((c) => [...c.querySelectorAll(".item.tap")]);
+const tpRow = txItems0().find((x) => x.textContent.includes("Пополнение → Halyk карта"));
+check("в списке: «Пополнение → Halyk карта»", !!tpRow, txItems0().slice(0, 5).map((x) => x.textContent).join(" | "));
+tpRow.click(); await tick();
+btn("Удалить", $("#modal")).click(); await tick(); btn("Точно удалить? Нажмите ещё раз", $("#modal")).click(); await tick(200);
+check("удаление пополнения вернуло остаток Halyk", acc("Halyk карта").balance === hal5 - 3000, acc("Halyk карта").balance);
+check("отмеченное вручную как доход не предлагается исправлять", !text().includes("записаны как доход"));
+// старое пополнение, загруженное раньше как доход, — исправление одной кнопкой
+store.set("users/U1/transactions/oldtop", { type: "income", src: "statement", note: "Пополнение с Kaspi Депозита", amount: 20000, currency: "KZT", accountId: "kgold", noBal: true, date: "2025-11-10", category: "", ts: 1 });
+notify(); await tick(80); await clickTab("Главная"); await clickTab("Доход/расходы");
+check("карточка: пополнение записано как доход", text().includes("1 пополнение из выписок записаны как доход") && !!btn("Сделать переводами"), text().slice(0, 300));
+const kg0 = acc("Kaspi Gold ₸").balance, kd0 = acc("Kaspi Депозит").balance;
+btn("Сделать переводами").click(); await tick(300);
+const ot = store.get("users/U1/transactions/oldtop");
+check("исправлено: перевод депозит → Kaspi, карта без изменений, депозит −20 000", ot.type === "transfer" && ot.accountId === "kdep" && ot.toAccountId === "kgold" && ot.noBalAcc === "kgold" && acc("Kaspi Gold ₸").balance === kg0 && acc("Kaspi Депозит").balance === kd0 - 20000 && !text().includes("записаны как доход"),
+  `${JSON.stringify(ot)} ${acc("Kaspi Gold ₸").balance} ${acc("Kaspi Депозит").balance}`);
 // крупный текст
 await clickTab("Ещё"); await seg("Профиль");
 btn("🔍 Сделать текст крупнее").click(); await tick();

@@ -783,7 +783,41 @@ function guessCategory(desc, type, learned) {
 // какой счёт: ищем название банка в выписке и в названиях счетов
 const BANKS = [["kaspi", /kaspi|каспи/i], ["halyk", /halyk|халык|народн/i], ["jusan", /jusan|жусан/i], ["freedom", /freedom|фридом/i], ["forte", /forte|форте/i], ["bcc", /bcc|центркредит|centercredit/i], ["bereke", /bereke|береке/i], ["home credit", /home ?credit|хоум/i], ["otbasy", /otbasy|отбасы/i], ["eurasian", /eurasian|евразийск/i], ["rbk", /\brbk\b|рбк/i], ["altyn", /altyn|алтын/i]];
 function guessAccount(text, accounts) {
-  for (const [, rx] of BANKS) if (rx.test(text)) { const a = accounts.find((x) => rx.test(x.name || "")); if (a) return a.id; }
+  const head = String(text || "").slice(0, 400);
+  const isDep = /депозит|deposit|сбережен/i.test(head);
+  const words = (head.match(/[A-Za-zА-Яа-яЁё]{3,}/g) || []).map((w) => w.toLowerCase());
+  for (const [, rx] of BANKS) if (rx.test(text)) {
+    const list = accounts.filter((x) => rx.test(x.name || ""));
+    if (!list.length) continue;
+    const score = (a) => ((a.type === "deposit" || /депозит/i.test(a.name)) === isDep ? 2 : 0)
+      + (String(a.name || "").toLowerCase().split(/[^a-zа-яё]+/).some((w) => w.length >= 3 && !rx.test(w) && words.includes(w)) ? 3 : 0);
+    return list.slice().sort((a, b) => score(b) - score(a))[0].id;
+  }
+  return null;
+}
+// пополнения и переводы между своими счетами — это не доход/расход, а перевод
+const OWN_RX = /(депозит|между сво|сво(их|ими|й) сч|собствен|own account|сбережен)/i;
+const TOPUP_RX = /^(пополнени|top ?-?up|cash ?in|взнос налич)/i;
+const REAL_INCOME_RX = /(зарплат|заработн|зп(?![а-я])|аванс|пенси|пособи|стипенд|кэшб[эе]к|cashback|вознагражд|процент|дивиденд|возврат|refund|бонус|выигрыш|преми|алимент|гонорар)/i;
+function isOwnTransfer(desc, type) {
+  const d = String(desc || "");
+  if (REAL_INCOME_RX.test(d)) return false;
+  if (OWN_RX.test(d)) return true;
+  return type === "income" && TOPUP_RX.test(d.trim());
+}
+// с какого (на какой) своего счёта — по словам в описании
+function guessPeer(desc, accounts, selfId) {
+  const d = String(desc || "");
+  const others = accounts.filter((a) => a.id !== selfId);
+  const isDep = (a) => a.type === "deposit" || /депозит/i.test(a.name || "");
+  if (/депозит|сбережен/i.test(d)) {
+    const deps = others.filter(isDep);
+    const bank = BANKS.find(([, rx]) => rx.test(d));
+    const pick = (bank && deps.find((a) => bank[1].test(a.name || ""))) || deps[0];
+    if (pick) return pick.id;
+  }
+  if (/налич|терминал|банкомат|cash/i.test(d)) { const c = others.find((a) => a.type === "cash"); if (c) return c.id; }
+  for (const [, rx] of BANKS) if (rx.test(d)) { const list = others.filter((a) => rx.test(a.name || "")); if (list.length) return (list.find((a) => !isDep(a)) || list[0]).id; }
   return null;
 }
 async function fileRows(file, askPassword) {
@@ -911,8 +945,9 @@ async function decodeRemont(raw) {
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
-const APP_VER = "2026-12-11";
+const APP_VER = "2026-12-11b";
 const CHANGES = [
+  ["🏦", "Выписка: пополнения и переводы между своими счетами загружаются и увеличивают счёт выписки (Kaspi, Halyk…), со счёта-источника списывается. В доходы они не попадают. Перед загрузкой видно: «остаток было → станет»"],
   ["💰", "Досрочное погашение кредита: выберите счёт, с которого списать, — долг, остаток счёта, платёж или срок пересчитаются сами. Можно отменить"],
   ["🎯", "Пополнение цели со счёта: деньги переходят в копилку цели, остаток счёта уменьшается, капитал считается верно"],
   ["🧭", "«Что сделать» в отчётах — с кнопками: погасить досрочно, перевести на депозит, указать ставку, обновить цену"],
@@ -1240,8 +1275,8 @@ async function start() {
       if (t.type === "expense" && t.accountId) out.push([t.accountId, -(t.amount || 0)]);
       else if (t.type === "income" && t.accountId) out.push([t.accountId, t.amount || 0]);
       else if (t.type === "transfer") {
-        if (t.accountId) out.push([t.accountId, -(t.amount || 0)]);
-        if (t.toAccountId) out.push([t.toAccountId, t.toAmount != null ? t.toAmount : (t.amount || 0)]);
+        if (t.accountId && t.accountId !== t.noBalAcc) out.push([t.accountId, -(t.amount || 0)]);
+        if (t.toAccountId && t.toAccountId !== t.noBalAcc) out.push([t.toAccountId, t.toAmount != null ? t.toAmount : (t.amount || 0)]);
       }
     }
     if (t.type === "expense" && t.assetId) out.push([t.assetId, t.assetAmount != null ? t.assetAmount : (t.amount || 0), "assets"]);
@@ -1418,7 +1453,8 @@ async function start() {
       if (!d.date) return say("err", "Укажите дату.");
       const data = { type: d.type, amount: d.amount, currency: d.currency, date: d.date, note: d.note || "" };
       if (d.type === "transfer") {
-        if (!d.accountId || !d.toAccountId) return say("err", "Выберите оба счёта.");
+        const oneSide = item && item.type === "transfer" && (!item.accountId || !item.toAccountId);
+        if ((!d.accountId || !d.toAccountId) && !(oneSide && (d.accountId || d.toAccountId))) return say("err", "Выберите оба счёта.");
         if (d.accountId === d.toAccountId) return say("err", "Счета должны быть разными.");
         if (d.toAmount != null && Number.isNaN(d.toAmount)) return say("err", "Сумма зачисления: введите число.");
         const a1 = acc(d.accountId), a2 = acc(d.toAccountId);
@@ -1445,6 +1481,7 @@ async function start() {
         else if (item && item.assetId) { data.assetId = null; data.assetAmount = null; }
       }
       if (item && item.noBal) data.noBal = true;
+      if (item && item.noBalAcc) data.noBalAcc = item.noBalAcc;
       let res;
       try { res = saveTx(item && item.id, data, item); } catch (e) { return say("err", errText(e)); }
       if (isNew && data.type !== "transfer") try { localStorage.setItem(lastAccKey(data.type), data.accountId || ""); } catch (e) {}
@@ -3595,36 +3632,42 @@ async function start() {
       const mkey = merchantKey(t.desc);
       const base = `${t.date}|${t.type}|${t.amount}|${mkey}`;
       const n = (occ[t.file + "|" + base] = (occ[t.file + "|" + base] || 0) + 1);
-      return { ...t, key: base + "#" + n, mkey, cat: guessCategory(t.desc, t.type, info.learned), on: true, dup: "" };
+      const xfer = isOwnTransfer(t.desc, t.type);
+      return { ...t, key: base + "#" + n, mkey, cat: xfer ? "" : guessCategory(t.desc, t.type, info.learned), on: true, dup: "", xfer, peer: xfer ? guessPeer(t.desc, accs, accId) : null };
     }).sort((a, b) => b.date.localeCompare(a.date));
     // повторная загрузка той же выписки и операции, уже внесённые вручную
     const loaded = new Set(S.tx.filter((t) => t.importKey).map((t) => t.importKey));
-    const manual = {};
-    for (const t of S.tx) if (!t.importKey && t.type !== "transfer") { const k = `${t.date}|${t.type}|${t.amount}`; manual[k] = (manual[k] || 0) + 1; }
+    const manual = {}, manualX = {};
+    for (const t of S.tx) {
+      if (t.type === "transfer") { for (const v of new Set([t.amount, t.toAmount].filter((x) => x != null))) { const k = `${t.date}|${v}`; manualX[k] = (manualX[k] || 0) + 1; } continue; }
+      if (!t.importKey) { const k = `${t.date}|${t.type}|${t.amount}`; manual[k] = (manual[k] || 0) + 1; }
+    }
     const seen = new Set();
     for (const r of rows) {
       if (loaded.has(r.key) || seen.has(r.key)) { r.dup = "уже загружено"; r.on = false; }
+      else if (r.xfer) { const k = `${r.date}|${r.amount}`; if (manualX[k]) { manualX[k]--; r.dup = "этот перевод уже есть в приложении"; r.on = false; } }
       else { const k = `${r.date}|${r.type}|${r.amount}`; if (manual[k]) { manual[k]--; r.dup = "похоже, уже внесено вручную"; r.on = false; } }
       seen.add(r.key);
-      if (!r.dup && /(депозит|между сво|сво(их|ими) сч|собствен|own account)/i.test(r.desc) && !/(вознагражд|процент)/i.test(r.desc)) { r.on = false; r.dup = "похоже, перевод между своими счетами"; }
     }
+    // остаток из выписки — в валюте счёта
+    const endIn = (a) => info.endBal == null || !a ? null : info.currency && a.currency && info.currency !== a.currency ? convert(info.endBal, info.currency, a.currency) : info.endBal;
     let mode = info.endBal != null ? "set" : "apply";
     const curOf = () => { const a = accs.find((x) => x.id === accId); return a ? a.currency : info.currency || (rows.find((r) => r.cur) || {}).cur || baseCur(); };
-    const listBox = h("div", {}), sumBox = h("div", { style: "margin-top:10px" }), modeBox = h("div", {}), errBox = h("div", {});
+    const listBox = h("div", {}), sumBox = h("div", { style: "margin-top:10px" }), modeBox = h("div", {}), errBox = h("div", {}), balBox = h("div", {});
     const saveBtn = h("button", { type: "button", class: "block", onclick: () => save() }, "");
     const accSel = h("select", {}, [...accs.map((a) => h("option", { value: a.id, selected: a.id === accId }, `${a.name} · ${fmtMoney(a.balance, a.currency)}`)),
       h("option", { value: "", selected: !accId }, "Без счёта — остатки не менять")]);
-    accSel.addEventListener("change", () => { accId = accSel.value; drawMode(); draw(); });
+    accSel.addEventListener("change", () => { accId = accSel.value; for (const r of rows) if (r.xfer && r.peer === accId) r.peer = guessPeer(r.desc, accs, accId); drawMode(); draw(); });
     function drawMode() {
       modeBox.replaceChildren();
       const a = accs.find((x) => x.id === accId);
       if (!a) return;
       const opts = [];
-      if (info.endBal != null) opts.push(["set", `Поставить остаток из выписки: ${fmtMoney(info.endBal, a.currency)}`]);
+      if (endIn(a) != null) opts.push(["set", `Поставить остаток из выписки: ${fmtMoney(endIn(a), a.currency)}`]);
       opts.push(["apply", "Пересчитать остаток по загруженным операциям"], ["none", "Не менять остаток"]);
       if (!opts.some((o) => o[0] === mode)) mode = opts[0][0];
       const sel = h("select", {}, opts.map(([k, t]) => h("option", { value: k, selected: k === mode }, t)));
-      sel.addEventListener("change", () => { mode = sel.value; });
+      sel.addEventListener("change", () => { mode = sel.value; draw(); });
       modeBox.append(h("label", {}, `Остаток счёта (сейчас ${fmtMoney(a.balance, a.currency)})`), sel);
     }
     function catSelect(r) {
@@ -3632,10 +3675,12 @@ async function start() {
         h("option", { value: "" }, "❓ Без категории — заполню позже"),
         ...catList(r.type).map((c) => h("option", { value: c, selected: c === r.cat }, `${catIcon(c) || "•"} ${c}`)),
         h("option", { value: "__flip" }, r.type === "expense" ? "⇄ Это доход, а не расход" : "⇄ Это расход, а не доход"),
-        h("option", { value: "__skip" }, "✕ Не загружать (перевод между своими счетами и т.п.)")]);
+        h("option", { value: "__xfer" }, r.type === "income" ? "🔁 Это пополнение со своего счёта" : "🔁 Это перевод на свой счёт"),
+        h("option", { value: "__skip" }, "✕ Не загружать")]);
       sel.addEventListener("change", () => {
         const v = sel.value;
-        if (v === "__flip") { r.type = r.type === "expense" ? "income" : "expense"; r.cat = guessCategory(r.desc, r.type, info.learned); }
+        if (v === "__xfer") { r.xfer = true; r.cat = ""; r.peer = guessPeer(r.desc, accs, accId); }
+        else if (v === "__flip") { r.type = r.type === "expense" ? "income" : "expense"; r.cat = guessCategory(r.desc, r.type, info.learned); }
         else if (v === "__skip") r.on = false;
         else {
           r.cat = v;
@@ -3646,22 +3691,59 @@ async function start() {
       });
       return sel;
     }
+    // пополнение (перевод) — откуда; перевод на свой счёт — куда
+    function peerSelect(r) {
+      const inn = r.type === "income";
+      const sel = h("select", { "aria-label": inn ? "Откуда пополнение" : "Куда перевод" }, [
+        h("option", { value: "" }, inn ? "🔁 Пополнение · откуда — не указано" : "🔁 Перевод · куда — не указано"),
+        ...accs.filter((a) => a.id !== accId).map((a) => h("option", { value: a.id, selected: a.id === r.peer }, `🔁 ${inn ? "С" : "На"} «${a.name}»`)),
+        h("option", { value: "__op" }, inn ? "💰 Это доход, а не пополнение" : "💸 Это расход, а не перевод"),
+        h("option", { value: "__skip" }, "✕ Не загружать")]);
+      sel.addEventListener("change", () => {
+        const v = sel.value;
+        if (v === "__op") { r.xfer = false; r.peer = null; r.notXfer = true; r.cat = guessCategory(r.desc, r.type, info.learned); }
+        else if (v === "__skip") r.on = false;
+        else r.peer = v || null;
+        draw();
+      });
+      return sel;
+    }
+    // как изменятся остатки счетов
+    function balPreview(on, cur) {
+      const a = accs.find((x) => x.id === accId);
+      const lines = [];
+      if (a) {
+        const delta = sum(on.map((r) => (r.type === "income" ? 1 : -1) * (r.cur && r.cur !== cur ? (convert(r.amount, r.cur, cur) ?? r.amount) : r.amount)));
+        const nb = mode === "set" ? endIn(a) : mode === "apply" ? (+a.balance || 0) + delta : null;
+        if (nb != null) lines.push(h("div", { class: "row small-text" }, h("div", { class: "grow" }, `«${a.name}»`), h("span", { class: "num" }, `${fmtMoney(a.balance, a.currency, 0)} → `), h("b", { class: "num" + (nb >= (+a.balance || 0) ? " pos" : " neg"), style: "margin-left:4px" }, fmtMoney(nb, a.currency, 0))));
+        else lines.push(h("div", { class: "muted small-text" }, `Остаток «${a.name}» не изменится.`));
+      } else lines.push(h("div", { class: "muted small-text" }, "Счёт не выбран — остатки не изменятся, пополнения не увеличат ни один счёт."));
+      const peers = {};
+      for (const r of on) if (r.xfer && r.peer) peers[r.peer] = (peers[r.peer] || 0) + (r.type === "income" ? -1 : 1) * r.amount;
+      for (const [id, v] of Object.entries(peers)) { const p = accs.find((x) => x.id === id); if (p && v) lines.push(h("div", { class: "row small-text" }, h("div", { class: "grow" }, `«${p.name}»`), h("span", { class: "num" }, `${fmtMoney(p.balance, p.currency, 0)} → `), h("b", { class: "num" + (v > 0 ? " pos" : " neg"), style: "margin-left:4px" }, fmtMoney((+p.balance || 0) + (convert(v, cur, p.currency) ?? v), p.currency, 0)))); }
+      balBox.replaceChildren(h("div", { class: "card", style: "margin:10px 0 0;padding:10px 12px" }, h("div", { class: "small-text", style: "font-weight:600;margin-bottom:4px" }, "Остатки после загрузки"), ...lines));
+    }
     function draw() {
       const on = rows.filter((r) => r.on);
       const cur = curOf();
-      const inc = sum(on.filter((r) => r.type === "income").map((r) => r.amount)), exp = sum(on.filter((r) => r.type === "expense").map((r) => r.amount));
-      const unc = on.filter((r) => !r.cat).length, dups = rows.filter((r) => r.dup).length;
+      const ops = on.filter((r) => !r.xfer), xf = on.filter((r) => r.xfer);
+      const inc = sum(ops.filter((r) => r.type === "income").map((r) => r.amount)), exp = sum(ops.filter((r) => r.type === "expense").map((r) => r.amount));
+      const xin = sum(xf.filter((r) => r.type === "income").map((r) => r.amount)), xout = sum(xf.filter((r) => r.type === "expense").map((r) => r.amount));
+      const unc = ops.filter((r) => !r.cat).length, dups = rows.filter((r) => r.dup).length;
+      balPreview(on, cur);
       sumBox.replaceChildren(
         h("div", { class: "row small-text" }, h("div", { class: "grow" }, `Найдено: ${rows.length}, к загрузке: ${on.length}`),
           h("span", { class: "num pos" }, "+" + fmtMoney(inc, cur, 0)), h("span", { class: "num neg", style: "margin-left:8px" }, "−" + fmtMoney(exp, cur, 0))),
-        dups ? h("div", { class: "muted small-text" }, `Без галочки: ${dups} — уже есть в приложении или перевод между своими счетами. Можно включить вручную.`) : "",
+        xf.length ? h("div", { class: "row small-text" }, h("div", { class: "grow" }, `🔁 Пополнения и переводы между своими счетами: ${xf.length} — не доход и не расход`),
+          xin ? h("span", { class: "num" }, "+" + fmtMoney(xin, cur, 0)) : "", xout ? h("span", { class: "num", style: "margin-left:8px" }, "−" + fmtMoney(xout, cur, 0)) : "") : "",
+        dups ? h("div", { class: "muted small-text" }, `Без галочки: ${dups} — уже есть в приложении. Можно включить вручную.`) : "",
         unc ? h("div", { class: "small-text unc-tag" }, `❓ Без категории: ${unc}. Выберите сейчас или оставьте — разберёте позже`) : "");
       listBox.replaceChildren(...rows.map((r) => h("div", { class: "imp-row" + (r.on ? "" : " off") },
         h("input", { type: "checkbox", checked: r.on, "aria-label": "Загрузить", onchange: (e) => { r.on = e.target.checked; draw(); } }),
         h("div", { style: "min-width:0" }, h("div", { class: "ellipsis", style: "font-weight:600" }, r.desc || "(без описания)"),
           h("div", { class: "muted small-text" }, dayLabel(r.date) + (r.dup ? " · " + r.dup : ""))),
-        h("div", { class: "num " + (r.type === "income" ? "pos" : "neg"), style: "font-weight:600;white-space:nowrap" }, (r.type === "income" ? "+" : "−") + fmtMoney(r.amount, r.cur && r.cur !== cur ? r.cur : cur)),
-        r.on ? catSelect(r) : null)));
+        h("div", { class: "num " + (r.xfer ? "" : r.type === "income" ? "pos" : "neg"), style: "font-weight:600;white-space:nowrap" }, (r.type === "income" ? "+" : "−") + fmtMoney(r.amount, r.cur && r.cur !== cur ? r.cur : cur)),
+        r.on ? (r.xfer ? peerSelect(r) : catSelect(r)) : null)));
       saveBtn.textContent = on.length ? `Загрузить ${on.length} ${plural(on.length, "операцию", "операции", "операций")}` : "Нечего загружать";
       saveBtn.disabled = !on.length;
     }
@@ -3676,28 +3758,40 @@ async function start() {
         const col = F.collection(db, "users", S.viewUid, "transactions");
         const now = Date.now();
         let delta = 0;
+        const peerDelta = {};
         for (let i = 0; i < on.length; i += 400) {
           const batch = F.writeBatch(db);
           on.slice(i, i + 400).forEach((r, j) => {
             let amount = r.amount, note = r.desc || "";
             if (r.cur && r.cur !== cur) { const c = convert(r.amount, r.cur, cur); if (c != null) { note = `${note} (${fmtMoney(r.amount, r.cur)})`; amount = Math.round(c * 100) / 100; } }
             delta += (r.type === "income" ? 1 : -1) * amount;
-            batch.set(F.doc(col), { type: r.type, amount, currency: cur, date: r.date, category: r.cat || "", accountId: a ? a.id : null, toAccountId: null, toAmount: null,
-              note: note.slice(0, 200), importKey: r.key, mkey: r.mkey || "", src: "statement", noBal, ts: now - i - j, createdAt: F.serverTimestamp(), createdBy: S.user.uid });
+            const common = { date: r.date, note: note.slice(0, 200), importKey: r.key, mkey: r.mkey || "", src: "statement", ts: now - i - j, createdAt: F.serverTimestamp(), createdBy: S.user.uid };
+            if (r.xfer) {
+              const p = accs.find((x) => x.id === r.peer && x.id !== (a && a.id)) || null;
+              const pAmt = p ? Math.round((convert(amount, cur, p.currency) ?? amount) * 100) / 100 : null;
+              if (p) peerDelta[p.id] = (peerDelta[p.id] || 0) + (r.type === "income" ? -pAmt : pAmt);
+              const t = r.type === "income"
+                ? { accountId: p ? p.id : null, amount: p ? pAmt : amount, currency: p ? p.currency : cur, toAccountId: a ? a.id : null, toAmount: p ? amount : null }
+                : { accountId: a ? a.id : null, amount, currency: cur, toAccountId: p ? p.id : null, toAmount: pAmt };
+              batch.set(F.doc(col), { type: "transfer", category: "Перевод", ...t, ...(a && noBal ? { noBalAcc: a.id } : {}), ...common });
+            } else {
+              batch.set(F.doc(col), { type: r.type, amount, currency: cur, category: r.cat || "", accountId: a ? a.id : null, toAccountId: null, toAmount: null, noBal, ...(r.notXfer ? { notXfer: true } : {}), ...common });
+            }
           });
           await batch.commit();
         }
         if (a && mode !== "none") {
-          const newBal = Math.round((mode === "apply" ? (a.balance || 0) + delta : info.endBal) * 100) / 100;
+          const newBal = Math.round((mode === "apply" ? (a.balance || 0) + delta : endIn(a)) * 100) / 100;
           const hist = Array.isArray(a.history) ? a.history.slice(-59) : [];
           hist.push({ d: today(), v: newBal });
           await F.updateDoc(F.doc(db, "users", S.viewUid, "accounts", a.id), {
             balance: mode === "apply" ? F.increment(Math.round(delta * 100) / 100) : newBal, history: hist, updatedAt: F.serverTimestamp() });
         }
-        await learnMerchants(on.filter((r) => r.cat && r.mkey).map((r) => [r.mkey, r.cat, r.type]));
+        for (const [id, v] of Object.entries(peerDelta)) if (v) await F.updateDoc(F.doc(db, "users", S.viewUid, "accounts", id), { balance: F.increment(Math.round(v * 100) / 100), updatedAt: F.serverTimestamp() });
+        await learnMerchants(on.filter((r) => !r.xfer && r.cat && r.mkey).map((r) => [r.mkey, r.cat, r.type]));
         if (a) try { localStorage.setItem("mf_imp_acc_" + S.viewUid, a.id); } catch (e) {}
         await logEdit("transactions", "import", "create", `выписка: ${on.length} операций`);
-        const unc = on.filter((r) => !r.cat).length;
+        const unc = on.filter((r) => !r.xfer && !r.cat).length;
         S.tab = "expenses"; S.txFilter = "all"; S.txShow = 60;
         sheet.replaceChildren(sheetHead("Готово ✓"),
           h("p", {}, `Загружено ${on.length} ${plural(on.length, "операция", "операции", "операций")}.` + (a && mode !== "none" ? ` Остаток «${a.name}» обновлён.` : "")),
@@ -3709,8 +3803,26 @@ async function start() {
     drawMode(); draw();
     sheet.replaceChildren(sheetHead("Выписка"),
       info.errs.length ? h("div", { class: "err", style: "white-space:pre-line" }, info.errs.join("\n")) : "",
-      h("label", { style: "margin-top:4px" }, "Счёт выписки"), accSel, modeBox, sumBox, listBox, errBox,
+      h("label", { style: "margin-top:4px" }, "Счёт выписки"), accSel, modeBox, balBox, sumBox, listBox, errBox,
       h("div", { class: "sticky-foot" }, saveBtn));
+  }
+  // пополнения из старых выписок, записанные как доход, — в переводы
+  async function fixOldTopups(list, btnEl) {
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Исправляю…"; }
+    let n = 0;
+    try {
+      for (const t of list) {
+        const p = guessPeer(t.note, S.data.accounts, t.accountId);
+        const pa = p && S.data.accounts.find((a) => a.id === p);
+        const pAmt = pa ? rnd(convert(t.amount, t.currency, pa.currency) ?? t.amount) : null;
+        const data = { type: "transfer", category: "Перевод", date: t.date, note: t.note || "", accountId: pa ? pa.id : null, amount: pa ? pAmt : t.amount, currency: pa ? pa.currency : t.currency,
+          toAccountId: t.accountId || null, toAmount: pa ? t.amount : null, noBal: false, noBalAcc: t.noBal && t.accountId ? t.accountId : null };
+        await saveTx(t.id, data, t).done;
+        n++;
+      }
+      toast(`✓ ${n} ${plural(n, "пополнение", "пополнения", "пополнений")} теперь переводы — доходы больше не завышены`);
+    } catch (e) { toast("⚠️ Не всё исправлено: " + errText(e)); }
+    render();
   }
   // быстрый разбор операций без категории
   function openUncatSheet() {
@@ -4217,7 +4329,7 @@ async function start() {
     const base = baseCur();
     const sign = t.type === "expense" ? "−" : t.type === "income" ? "+" : "";
     const cls = t.type === "expense" ? "neg" : t.type === "income" ? "pos" : "";
-    const sub = t.type === "transfer" ? `${accName(t.accountId) || "?"} → ${accName(t.toAccountId) || "?"}` : [t.note, accName(t.accountId)].filter(Boolean).join(" · ");
+    const sub = t.type === "transfer" ? `${t.accountId ? accName(t.accountId) || "?" : "Пополнение"} → ${t.toAccountId ? accName(t.toAccountId) || "?" : "вне учёта"}${t.src === "statement" && t.note ? " · " + t.note : ""}` : [t.note, accName(t.accountId)].filter(Boolean).join(" · ");
     const conv = t.currency !== base ? toBase(t.amount, t.currency) : null;
     return h("div", { class: "item tap", onclick: () => openTxForm(t) },
       h("div", { class: "row" }, h("div", { class: "ico" }, catIcon(t.category) || (t.type === "transfer" ? "🔁" : t.category ? "•" : "❓")),
@@ -4306,6 +4418,7 @@ async function start() {
       h("button", { class: "ghost small", onclick: () => { const l = txFiltered(); if (!l.length) return toast("Нет операций для выгрузки — измените фильтры"); toast("Готовлю файл для Excel…"); exportTx(l); } }, "⬇️ В Excel"));
 
     const unc = uncList().length;
+    const oldTop = viewingOther() ? [] : S.tx.filter((t) => t.src === "statement" && t.type === "income" && !t.notXfer && isOwnTransfer(t.note, "income"));
     return [
       h("h1", {}, "Доходы и расходы"),
       h("div", { class: "row", style: "gap:8px;margin-bottom:12px" },
@@ -4315,6 +4428,11 @@ async function start() {
         h("div", { class: "row" }, h("div", { class: "ico" }, "❓"),
           h("div", { class: "grow" }, h("b", {}, `${unc} ${plural(unc, "операция", "операции", "операций")} без категории`), h("div", { class: "muted small-text" }, "Укажите, куда потратили — это займёт минуту")),
           h("span", { class: "muted small-text" }, "Разобрать →"))),
+      oldTop.length > 0 && h("div", { class: "card", style: "border-color:#cfe3f5;background:#f5faff" },
+        h("div", { class: "row", style: "align-items:flex-start;gap:8px" }, h("div", { class: "ico" }, "🔁"),
+          h("div", { class: "grow" }, h("b", {}, `${oldTop.length} ${plural(oldTop.length, "пополнение", "пополнения", "пополнений")} из выписок записаны как доход`),
+            h("div", { class: "muted small-text" }, `На ${fmtMoney(sum(oldTop.map((t) => convert(t.amount, t.currency, base) ?? 0)), base, 0)}. Это деньги с ваших же счетов — они завышают доходы. Сделаю их переводами: счёт останется прежним, со счёта-источника (если узнаю его) спишется.`)),
+          h("button", { class: "small", style: "white-space:nowrap;flex-shrink:0", onclick: (e) => fixOldTopups(oldTop, e.currentTarget) }, "Сделать переводами"))),
       h("div", { class: "kpis" },
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Сегодня"), h("div", { class: "v num neg" }, fmtMoney(sumIn(t0, t0, "expense"), base, 0))),
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Эта неделя"), h("div", { class: "v num neg" }, fmtMoney(sumIn(wk.from, wk.to, "expense"), base, 0))),
