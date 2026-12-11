@@ -23,6 +23,7 @@ db.set("users/U1/accounts/A1", { name: "Kaspi Gold", currency: "KZT", balance: 1
 db.set("users/U1/settings/telegram", { code: "123456", codeAt: new Date(Date.now()).toISOString(), accountId: "A1" });
 db.set("users/U1/liabilities/L1", { name: "Ипотека", balance: 5000000, paymentDay: 7, monthlyPayment: 150000, currency: "KZT" });
 db.set("users/U1/transactions/X1", { type: "expense", amount: 3000, currency: "KZT", date: t, category: "Кафе и рестораны" });
+db.set("users/U1/transactions/E1", { type: "expense", amount: 0, currency: "KZT", date: t, category: "Кредиты и проценты", liabId: "L1", early: true, principal: 0 }); // досрочное не отменяет напоминание
 db.set("bot/state", { lastDaily: "2000-01-01", lastBackup: t });
 
 // ---------- 1. запасной режим на GitHub ----------
@@ -47,7 +48,7 @@ sent.length = 0;
 db.set("users/U1/settings/telegram", { ...db.get("users/U1/settings/telegram"), chatId: null });
 updates.push(upd(9, 777, "кофе 1500"));
 await import(BOT + "?2");
-ok("после отключения в приложении не пишет", sent.length === 1 && sent[0].text.includes("Бот отключён") && txOf("U1").length === 3 && !db.get("bot/state").chats["777"], JSON.stringify(sent));
+ok("после отключения в приложении не пишет", sent.length === 1 && sent[0].text.includes("Бот отключён") && txOf("U1").filter((x) => !x.early).length === 3 && !db.get("bot/state").chats["777"], JSON.stringify(sent));
 ok("утренняя рассылка один раз в день", !msgs().some((x) => x.includes("Доброе утро")));
 
 // защита от подбора кода

@@ -14,7 +14,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: tests
@@ -26,8 +26,10 @@ jobs:
           cache: npm
           cache-dependency-path: tests/package-lock.json
       - run: npm ci
-      - name: Приложение (229 проверок)
-        run: node run.mjs ../index.html
+      - name: Правила категорий для бота
+        run: node ../scripts/build-rules.mjs
+      - name: Приложение — проверки и обход всех кнопок
+        run: CRAWL=1 node run.mjs ../index.html
       - name: Разбор сообщений бота
         run: node parse-test.mjs
       - name: Telegram-бот (GitHub и Cloudflare, голосовые)

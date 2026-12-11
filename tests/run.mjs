@@ -652,7 +652,7 @@ check("платёж по кредиту на неделе", upCard() && upCard()
 await clickTab("Капитал"); await seg("Долги");
 $$(".item.tap").find((x) => x.textContent.includes("Кредит Халык")).click(); await tick();
 check("карточка долга: график и досрочное", M().includes("График платежей") && M().includes("Досрочное погашение") && M().includes("Осталось платежей"), M().slice(0, 300));
-const ex = $$("#modal input").find((i) => i.placeholder === "Сумма досрочного погашения"); ex.value = "300000"; ex.dispatchEvent(new w.Event("input")); await tick();
+const ex = $$("#modal input").find((i) => i.getAttribute("aria-label") === "Сумма досрочного погашения"); ex.value = "300000"; ex.dispatchEvent(new w.Event("input")); await tick();
 check("досрочно: срок короче и экономия", M().includes("мес. (на") && M().includes("экономия"), M().slice(-400));
 btn("Уменьшить платёж", $("#modal")).click(); await tick();
 check("досрочно: меньше платёж", M().includes("Платёж:") && M().includes("в месяц"));
@@ -676,6 +676,46 @@ await clickTab("Капитал"); await seg("Долги");
 $$(".item.tap").find((x) => x.textContent.includes("Кредит Халык")).click(); await tick();
 btn("🔁 Записывать платёж сам каждый месяц", $("#modal")).click(); await tick(150);
 check("автоплатёж по кредиту создан", [...store.values()].some((v) => v.liabId === "ln1" && v.auto === true && v.day === tomorrowDay && v.amount === 60000));
+
+// --- досрочное погашение со счёта ---
+const openLoan = async () => { await clickTab("Главная"); await clickTab("Капитал"); await seg("Долги"); $$(".item.tap").find((x) => x.textContent.includes("Кредит Халык")).click(); await tick(); };
+const earlyIn = () => $$("#modal input").find((i) => i.getAttribute("aria-label") === "Сумма досрочного погашения");
+const typeEarly = async (v) => { const e = earlyIn(); e.value = v; e.dispatchEvent(new w.Event("input")); await tick(); };
+const lnRec = () => [...store.entries()].find(([p, v]) => p.includes("/recurring/") && v.liabId === "ln1")[1];
+await openLoan();
+check("досрочно: кнопки счетов и «Погасить досрочно»", M().includes("С какого счёта списать") && !!btn("💰 Погасить досрочно", $("#modal")) && $$("#modal .chip").some((c) => c.textContent.startsWith("Halyk")));
+await typeEarly("200000");
+btn("Уменьшить платёж", $("#modal")).click(); await tick();
+$$("#modal .chip").find((c) => c.textContent.startsWith("Halyk")).click(); await tick();
+const hal3 = acc("Halyk карта").balance;
+btn("💰 Погасить досрочно", $("#modal")).click(); await tick(250);
+let ln1 = store.get("users/U1/liabilities/ln1");
+const eTx = [...store.values()].find((v) => v.early && v.liabId === "ln1");
+check("досрочно: долг −200 000, деньги списаны с Halyk", eTx && eTx.principal === 200000 && eTx.interest === 0 && eTx.accountId && ln1.balance === 1000000 && acc("Halyk карта").balance === hal3 - 200000,
+  `${JSON.stringify(eTx)} долг ${ln1.balance} счёт ${acc("Halyk карта").balance}`);
+check("досрочно «уменьшить платёж»: новый платёж и автоплатёж", ln1.monthlyPayment > 40000 && ln1.monthlyPayment < 60000 && lnRec().amount === ln1.monthlyPayment, `${ln1.monthlyPayment} / ${lnRec().amount}`);
+check("сообщение с кнопкой «Отменить»", !!$(".toast") && $(".toast").textContent.includes("Досрочно погашено") && !!btn("Отменить", $(".toast")));
+await clickTab("Главная");
+check("досрочное не отменяет обычный платёж месяца", upCard() && upCard().textContent.includes("Кредит Халык"), upCard() && upCard().textContent);
+btn("Отменить", $(".toast")).click(); await tick(250);
+ln1 = store.get("users/U1/liabilities/ln1");
+check("отмена досрочного: долг, счёт, платёж, автоплатёж вернулись", ln1.balance === 1200000 && ln1.monthlyPayment === 60000 && acc("Halyk карта").balance === hal3 && lnRec().amount === 60000 && ![...store.values()].some((v) => v.early),
+  `${ln1.balance} ${ln1.monthlyPayment} ${acc("Halyk карта").balance} ${lnRec().amount}`);
+await openLoan();
+await typeEarly("300000");
+$$("#modal .chip").find((c) => c.textContent.startsWith("Halyk")).click(); await tick();
+btn("💰 Погасить досрочно", $("#modal")).click(); await tick(250);
+ln1 = store.get("users/U1/liabilities/ln1");
+check("досрочно «сократить срок»: платёж тот же, срок раньше", ln1.balance === 900000 && ln1.monthlyPayment === 60000 && /^\d{4}-\d{2}-\d{2}$/.test(ln1.endDate || "") && acc("Halyk карта").balance === hal3 - 300000, JSON.stringify(ln1));
+await openLoan();
+btn("Весь остаток", $("#modal")).click(); await tick();
+check("кнопка «Погасить кредит полностью»", !!btn("💰 Погасить кредит полностью", $("#modal")));
+$$("#modal .chip").find((c) => c.textContent.startsWith("Без счёта")).click(); await tick();
+btn("💰 Погасить кредит полностью", $("#modal")).click(); await tick(250);
+ln1 = store.get("users/U1/liabilities/ln1");
+check("кредит закрыт: долг 0, автоплатёж выключен, счёт не тронут (без счёта)", ln1.balance === 0 && lnRec().active === false && acc("Halyk карта").balance === hal3 - 300000, `${ln1.balance} ${lnRec().active}`);
+await openLoan();
+check("у погашенного долга нет досрочного погашения", !M().includes("Досрочное погашение") && M().includes("Долг погашен"));
 
 // --- поиск, фильтры, разделение ---
 await clickTab("Доход/расходы"); await seg("Все");
@@ -770,5 +810,38 @@ check("рассылка копии выключается", store.get("users/U1/
 btn("Отключить").click(); await tick(80);
 check("бот отключается", store.get("users/U1/settings/telegram").chatId === null && !!btn("Получить код подключения"));
 
+// --- пополнение цели со счёта: копилка ---
+await clickTab("Капитал"); await seg("Накопления");
+btn("+ Новая цель").click(); await tick();
+field("Название").value = "Машина"; field("Нужная сумма").value = "5000000"; field("Уже накоплено, KZT").value = "100000"; await submit();
+const carGoal = () => $$(".goal").find((g) => g.textContent.includes("Машина"));
+btn("+ Пополнить", carGoal()).click(); await tick();
+check("пополнение цели: выбор счёта", M().includes("Откуда взять деньги") && $$("#modal .chip").some((c) => c.textContent.startsWith("Halyk")) && $$("#modal .chip").some((c) => c.textContent === "Веду вручную"));
+$("#modal input[inputmode=decimal]").value = "50000";
+$$("#modal .chip").find((c) => c.textContent.startsWith("Halyk")).click(); await tick();
+check("подсказка про копилку", M().includes("Копилка: Машина"));
+const hal4 = acc("Halyk карта").balance;
+await submit(); await tick(200);
+const pig = [...store.entries()].find(([p, v]) => p.startsWith("users/U1/accounts/") && v.name === "Копилка: Машина");
+const carG = [...store.values()].find((v) => v.name === "Машина" && v.target === 5000000);
+const pigTx = [...store.values()].find((v) => v.type === "transfer" && v.note === "На цель «Машина»");
+check("копилка создана: 150 000, цель привязана, со счёта −50 000", pig && pig[1].balance === 150000 && carG.accountId === pig[0].split("/").pop() && acc("Halyk карта").balance === hal4 - 50000 && pigTx && pigTx.toAccountId === carG.accountId,
+  `${pig && pig[1].balance} ${carG.accountId} ${acc("Halyk карта").balance} ${JSON.stringify(pigTx)}`);
+check("прогресс цели — остаток копилки: 3%", carGoal() && carGoal().textContent.includes("3%"), carGoal() && carGoal().textContent);
+
+// --- «Что сделать»: советы с кнопками ---
+await clickTab("Отчёты"); await seg("💼 Капитал"); await tick(80);
+const recBtns = $$(".card").filter((c) => /Что сделать|Выводы/.test(c.textContent)).flatMap((c) => [...c.querySelectorAll("button")]);
+check("у советов есть кнопки действий", recBtns.length > 0, $$(".card").map((c) => c.textContent.slice(0, 40)).join(" | "));
+if (recBtns.length) { recBtns[0].click(); await tick(80); check("кнопка совета открывает действие", !!$("#modal .sheet") || text().includes("Отдача")); }
+
 check("нет ошибок выполнения", errors.length === 0, errors.map(String).join(" | "));
+if (process.env.CRAWL) {
+  const { crawl } = await import("./crawl.mjs");
+  const r = await crawl({ w, store, errors, getDownloaded: () => downloaded, resetDownloaded: () => { downloaded = null; } });
+  console.log(`\nОбход: нажато ${r.clicks} кнопок`);
+  console.log(`Падают с ошибкой (${r.crashed.length}):\n` + r.crashed.map((x) => "  ✗ " + x).join("\n"));
+  console.log(`Ничего не делают (${r.dead.length}):\n` + r.dead.map((x) => "  · " + x).join("\n"));
+  check("обход: ни одна кнопка не падает", r.crashed.length === 0);
+}
 process.exit();

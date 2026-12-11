@@ -911,8 +911,11 @@ async function decodeRemont(raw) {
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
-const APP_VER = "2026-12-06b";
+const APP_VER = "2026-12-11";
 const CHANGES = [
+  ["💰", "Досрочное погашение кредита: выберите счёт, с которого списать, — долг, остаток счёта, платёж или срок пересчитаются сами. Можно отменить"],
+  ["🎯", "Пополнение цели со счёта: деньги переходят в копилку цели, остаток счёта уменьшается, капитал считается верно"],
+  ["🧭", "«Что сделать» в отчётах — с кнопками: погасить досрочно, перевести на депозит, указать ставку, обновить цену"],
   ["🎤", "Telegram-бот понимает голосовые: «такси две тысячи пятьсот» — и отвечает за секунды. Можно несколько сразу: «такси 2500, кофе 900»"],
   ["🔁", "Регулярные платежи: зарплата, кредит, коммуналка, подписки — записываются сами или одним нажатием"],
   ["💳", "Кредиты: внести платёж (долг уменьшается сам), график платежей, расчёт досрочного погашения, напоминания"],
@@ -1276,6 +1279,10 @@ async function start() {
     batch.delete(F.doc(db, "users", S.viewUid, "transactions", t.id));
     const recItem = t.recKey && S.recurring.find((x) => x.id === t.recId);
     if (recItem) batch.set(F.doc(db, "users", S.viewUid, "recurring", recItem.id), { skipped: [...new Set([...(recItem.skipped || []), t.recKey.split(":")[1]])].slice(-36) }, { merge: true });
+    if (t.early && t.liabId && t.loanPrev && S.data.liabilities.some((l) => l.id === t.liabId))
+      batch.update(F.doc(db, "users", S.viewUid, "liabilities", t.liabId), { monthlyPayment: t.loanPrev.monthlyPayment ?? null, endDate: t.loanPrev.endDate ?? null, updatedAt: F.serverTimestamp() });
+    if (t.early && t.recPrev && S.recurring.some((x) => x.id === t.recPrev.id))
+      batch.update(F.doc(db, "users", S.viewUid, "recurring", t.recPrev.id), { amount: t.recPrev.amount, active: t.recPrev.active });
     await batch.commit();
     await logEdit("transactions", t.id, "delete", `${TX_TYPES[t.type]}: ${t.category || ""} ${fmtMoney(t.amount, t.currency)}`);
   }
@@ -1588,22 +1595,53 @@ async function start() {
                       : openTxForm(null, "transfer", { accountId: goal.accountId, note: `С цели «${goal.name}»` });
     }
     const box = h("div", {});
-    const amount = h("input", { type: "text", inputmode: "decimal", placeholder: "0" });
+    const amount = h("input", { type: "text", inputmode: "decimal", placeholder: "0", "aria-label": "Сумма" });
     const date = h("input", { type: "date", value: today() });
+    const src = { id: null };
+    const piggyName = `Копилка: ${goal.name}`;
+    const srcBox = h("div", {});
+    function drawSrc() {
+      const acc = S.data.accounts.find((a) => a.id === src.id);
+      srcBox.replaceChildren(
+        h("label", {}, sign > 0 ? "Откуда взять деньги" : "Куда вернуть деньги"),
+        h("div", { class: "chips pick" },
+          S.data.accounts.map((a) => h("button", { type: "button", class: "chip" + (src.id === a.id ? " on" : ""), onclick: () => { src.id = a.id; drawSrc(); } }, a.name, h("small", {}, " · " + fmtMoney(a.balance, a.currency)))),
+          h("button", { type: "button", class: "chip" + (!src.id ? " on" : ""), onclick: () => { src.id = null; drawSrc(); } }, "Веду вручную")),
+        h("div", { class: "hint" }, acc
+          ? `${sign > 0 ? `Со счёта «${acc.name}» спишется` : `На счёт «${acc.name}» вернётся`} эта сумма. Деньги цели будут лежать в копилке «${piggyName}» — это новый счёт в «Капитале» (сейчас на цели ${fmtMoney(goal.saved || 0, goal.currency, 0)}), поэтому капитал не исказится.`
+          : "Изменится только сумма цели, остатки счетов — нет."));
+    }
+    drawSrc();
     async function submit(ev) {
       ev.preventDefault();
       const v = parseNum(amount.value);
       if (v == null || Number.isNaN(v) || v <= 0) return box.replaceChildren(h("div", { class: "err" }, "Введите сумму больше нуля."));
-      const cur = goal.saved || 0;
-      const next = Math.max(0, cur + sign * v);
-      const hist = (Array.isArray(goal.history) ? goal.history.slice(-99) : []);
-      hist.push({ d: date.value || today(), v: sign * v });
-      background(F.updateDoc(F.doc(db, "users", S.viewUid, "goals", goal.id), { saved: next, history: hist, updatedAt: F.serverTimestamp() })
-        .then(() => logEdit("goals", goal.id, "update", `${goal.name}: ${sign > 0 ? "+" : "−"}${fmtMoney(v, goal.currency)}`)), sign > 0 ? "✓ Цель пополнена" : "✓ Снято с цели");
+      const saved = goal.saved || 0;
+      if (sign < 0 && v > saved + 0.005) return box.replaceChildren(h("div", { class: "err" }, `На цели только ${fmtMoney(saved, goal.currency)}.`));
+      const acc = S.data.accounts.find((a) => a.id === src.id);
+      if (!acc) {
+        const hist = (Array.isArray(goal.history) ? goal.history.slice(-99) : []);
+        hist.push({ d: date.value || today(), v: sign * v });
+        return background(F.updateDoc(F.doc(db, "users", S.viewUid, "goals", goal.id), { saved: Math.max(0, saved + sign * v), history: hist, updatedAt: F.serverTimestamp() })
+          .then(() => logEdit("goals", goal.id, "update", `${goal.name}: ${sign > 0 ? "+" : "−"}${fmtMoney(v, goal.currency)}`)), sign > 0 ? "✓ Цель пополнена" : "✓ Снято с цели");
+      }
+      // цель получает свою копилку (счёт), пополнение — перевод со счёта в копилку
+      const batch = F.writeBatch(db);
+      const piggy = F.doc(F.collection(db, "users", S.viewUid, "accounts"));
+      const other = rnd(convert(v, goal.currency, acc.currency) ?? v);
+      batch.set(piggy, { name: piggyName, type: "other", currency: goal.currency, balance: rnd(saved + sign * v), note: `Деньги на цель «${goal.name}»`, goalId: goal.id, createdAt: F.serverTimestamp(), createdBy: S.user.uid });
+      batch.update(F.doc(db, "users", S.viewUid, "goals", goal.id), { accountId: piggy.id, updatedAt: F.serverTimestamp() });
+      const tx = sign > 0
+        ? { amount: other, currency: acc.currency, accountId: acc.id, toAccountId: piggy.id, toAmount: v, note: `На цель «${goal.name}»` }
+        : { amount: v, currency: goal.currency, accountId: piggy.id, toAccountId: acc.id, toAmount: other, note: `С цели «${goal.name}»` };
+      batch.set(F.doc(F.collection(db, "users", S.viewUid, "transactions")), { type: "transfer", date: date.value || today(), category: "", ...tx, ts: Date.now(), createdAt: F.serverTimestamp(), createdBy: S.user.uid });
+      batch.update(F.doc(db, "users", S.viewUid, "accounts", acc.id), { balance: F.increment(sign > 0 ? -other : other), updatedAt: F.serverTimestamp() });
+      background(batch.commit().then(() => logEdit("goals", goal.id, "update", `${goal.name}: ${sign > 0 ? "+" : "−"}${fmtMoney(v, goal.currency)} (копилка)`)),
+        sign > 0 ? `✓ Цель пополнена · −${fmtMoney(other, acc.currency, 0)} с «${acc.name}»` : `✓ Снято с цели · +${fmtMoney(other, acc.currency, 0)} на «${acc.name}»`);
     }
     const sheet = h("form", { class: "sheet", onsubmit: submit },
       h("div", { class: "sheet-head" }, h("h2", {}, `${sign > 0 ? "Пополнить" : "Снять с"} «${goal.name}»`), h("button", { type: "button", class: "x", onclick: closeModal }, "×")),
-      h("label", { style: "margin-top:0" }, `Сумма, ${goal.currency}`), amount, h("label", {}, "Дата"), date, box,
+      h("label", { style: "margin-top:0" }, `Сумма, ${goal.currency}`), amount, srcBox, h("label", {}, "Дата"), date, box,
       h("button", { type: "submit", class: "block" }, sign > 0 ? "Пополнить" : "Снять"));
     const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
     modalRoot.replaceChildren(overlay);
@@ -1757,7 +1795,7 @@ async function start() {
       ? [["prev", "Как в прошлом месяце"], ["avg3", "Среднее за 3 месяца"], S.plans[id.slice(0, 4)] && ["year12", "Годовой план ÷ 12"], S.budget && S.budget.limits && Object.keys(S.budget.limits).length && ["limits", "Из лимитов"]]
       : [["prev", "Как в прошлом году"], ["avgx12", "Средний месяц × 12"], hasMonths && ["months", "Сумма месячных планов"]];
     const newCat = h("input", { type: "text", placeholder: "Своя категория" });
-    const addCat = () => { const c = newCat.value.trim(); if (!c) return; readInputs(); if (!extra[type].includes(c) && !(order[type] || []).includes(c)) extra[type].push(c); newCat.value = ""; drawList(); };
+    const addCat = () => { const c = newCat.value.trim(); if (!c) { newCat.placeholder = "Впишите название и нажмите «+ Добавить»"; newCat.focus(); return; } readInputs(); if (!extra[type].includes(c) && !(order[type] || []).includes(c)) extra[type].push(c); newCat.value = ""; drawList(); };
     function save(approve) {
       readInputs();
       const clean = (m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v > 0).map(([c, v]) => [c, Math.round(v * 100) / 100]));
@@ -2420,7 +2458,7 @@ async function start() {
   const whenText = (d) => { const n = daysTo(d); return n === 0 ? "сегодня" : n === 1 ? "завтра" : n < 0 ? `просрочено ${-n} дн.` : `через ${n} ${plural(n, "день", "дня", "дней")}, ${dayWord(d)}`; };
 
   // ---------- кредиты: платёж, график, досрочное погашение ----------
-  const paidInMonth = (l, mid) => S.tx.some((t) => t.liabId === l.id && t.date.slice(0, 7) === mid);
+  const paidInMonth = (l, mid) => S.tx.some((t) => t.liabId === l.id && !t.early && t.date.slice(0, 7) === mid);
   // делим платёж на проценты за месяц и основной долг (в валюте долга)
   function loanSplit(l, amount, cur) {
     const lc = l.currency || cur, inLc = convert(amount, cur, lc) ?? amount;
@@ -2497,7 +2535,7 @@ async function start() {
     document.body.style.overflow = "hidden";
     setTimeout(() => amt.focus(), 50);
   }
-  function openDebtSheet(l) {
+  function openDebtSheet(l, focusEarly) {
     const lc = l.currency || baseCur();
     const P = loanPlan(l), mid = monthId(parseYmd(today()));
     const rec = S.recurring.find((x) => x.liabId === l.id && x.active !== false);
@@ -2513,13 +2551,20 @@ async function start() {
             h("div", { class: "num muted", style: "width:80px;text-align:right" }, fmtMoney(r.int, lc, 0)), h("div", { class: "num", style: "width:96px;text-align:right" }, fmtMoney(r.rest, lc, 0)))),
           P.rows.length > 12 && h("button", { type: "button", class: "ghost block small", onclick: () => { showAll = !showAll; drawSched(); } }, showAll ? "Свернуть" : `Весь график (${P.rows.length} платежей)`)));
     }
-    const extra = h("input", { type: "text", inputmode: "decimal", placeholder: "Сумма досрочного погашения" });
+    const extra = h("input", { type: "text", inputmode: "decimal", placeholder: "Сумма", "aria-label": "Сумма досрочного погашения" });
+    const early = { accountId: null };
+    const lastA = localStorage.getItem(lastAccKey("expense"));
+    if (lastA && S.data.accounts.some((a) => a.id === lastA)) early.accountId = lastA;
+    else if (S.data.accounts.length === 1) early.accountId = S.data.accounts[0].id;
+    const earlyDate = h("input", { type: "date", value: today(), "aria-label": "Дата досрочного погашения" });
+    const earlyMsg = h("div", {});
     function drawCalc() {
-      const x = parseNum(extra.value);
+      const x = parseNum(extra.value), bal = +l.balance || 0;
       const segEl = h("div", { class: "seg" }, [["term", "Сократить срок"], ["pay", "Уменьшить платёж"]].map(([k, t]) => h("button", { type: "button", class: mode === k ? "on" : "", onclick: () => { mode = k; drawCalc(); } }, t)));
       let res = "";
-      if (x && !Number.isNaN(x) && x > 0 && P.rows.length) {
-        if (x >= (+l.balance || 0)) res = h("p", { class: "small-text" }, `Этой суммой долг закрывается полностью. Экономия на процентах ≈ ${fmtMoney(P.totalInt, lc, 0)}.`);
+      if (x && !Number.isNaN(x) && x > 0 && bal > 0) {
+        if (x >= bal - 0.5) res = h("p", { class: "small-text" }, `Этой суммой долг закрывается полностью.${P.totalInt > 0 ? ` Экономия на процентах ≈ ${fmtMoney(P.totalInt, lc, 0)}.` : ""}`);
+        else if (!P.rows.length) res = h("p", { class: "small-text" }, `Долг уменьшится до ${fmtMoney(bal - x, lc, 0)}.`);
         else {
           const Q = loanPlan(l, { extra: x, mode });
           res = mode === "term"
@@ -2527,7 +2572,60 @@ async function start() {
             : h("p", { class: "small-text" }, `Платёж: ${fmtMoney(P.pay, lc, 0)} → ${fmtMoney(Q.pay, lc, 0)} в месяц. Проценты: ${fmtMoney(P.totalInt, lc, 0)} → ${fmtMoney(Q.totalInt, lc, 0)}, экономия ≈ `, h("b", { class: "pos" }, fmtMoney(P.totalInt - Q.totalInt, lc, 0)), ".");
         }
       }
-      calcBox.replaceChildren(segEl, extra, res);
+      const acc = S.data.accounts.find((a) => a.id === early.accountId);
+      const amtAcc = x > 0 && acc ? (convert(Math.min(x, bal), lc, acc.currency) ?? Math.min(x, bal)) : null;
+      calcBox.replaceChildren(
+        segEl,
+        h("label", {}, `Сумма, ${lc}`),
+        h("div", { class: "row", style: "gap:8px" }, h("div", { class: "grow" }, extra), h("button", { type: "button", class: "ghost small", onclick: () => { extra.value = fmtNum(bal); drawCalc(); } }, "Весь остаток")),
+        res,
+        h("label", {}, "С какого счёта списать"),
+        h("div", { class: "chips pick" },
+          S.data.accounts.map((a) => h("button", { type: "button", class: "chip" + (early.accountId === a.id ? " on" : ""), onclick: () => { early.accountId = a.id; drawCalc(); } }, a.name, h("small", {}, " · " + fmtMoney(a.balance, a.currency)))),
+          h("button", { type: "button", class: "chip" + (!early.accountId ? " on" : ""), onclick: () => { early.accountId = null; drawCalc(); } }, "Без счёта")),
+        !acc ? h("div", { class: "hint" }, S.data.accounts.length ? "Без счёта уменьшится только долг — остатки счетов не изменятся." : "Счетов пока нет — добавьте счёт в «Капитале», чтобы деньги списывались с него.")
+          : amtAcc != null && amtAcc > (+acc.balance || 0) ? h("div", { class: "hint neg" }, `На счёте «${acc.name}» сейчас ${fmtMoney(acc.balance, acc.currency, 0)} — меньше суммы погашения.`)
+          : acc.currency !== lc && amtAcc != null ? h("div", { class: "hint" }, `Со счёта спишется ${fmtMoney(amtAcc, acc.currency, 0)} по курсу.`) : null,
+        h("label", {}, "Дата"), earlyDate,
+        earlyMsg,
+        h("button", { type: "button", class: "block", style: "margin-top:10px", onclick: payEarly }, x > 0 && x >= bal - 0.5 ? "💰 Погасить кредит полностью" : "💰 Погасить досрочно"));
+    }
+    function payEarly() {
+      const bal = +l.balance || 0, x = parseNum(extra.value);
+      if (!(bal > 0)) return earlyMsg.replaceChildren(h("div", { class: "err" }, "Этот долг уже погашен."));
+      if (!x || Number.isNaN(x) || x <= 0) return earlyMsg.replaceChildren(h("div", { class: "err" }, "Введите сумму досрочного погашения."));
+      const full = x >= bal - 0.5, princ = rnd(Math.min(x, bal));
+      const acc = S.data.accounts.find((a) => a.id === early.accountId);
+      const cur = acc ? acc.currency : lc;
+      const amount = rnd(acc ? (convert(princ, lc, cur) ?? princ) : princ);
+      const date = earlyDate.value || today();
+      const upd = {};
+      let note = "";
+      if (full) upd.endDate = date;
+      else if (P.rows.length) {
+        const Q = loanPlan(l, { extra: princ, mode });
+        if (mode === "pay") { if (Q.pay > 0) { upd.monthlyPayment = Math.round(Q.pay); note = `платёж ${fmtMoney(P.pay, lc, 0)} → ${fmtMoney(upd.monthlyPayment, lc, 0)}`; } }
+        else {
+          if (!l.monthlyPayment && P.pay > 0) upd.monthlyPayment = Math.round(P.pay);
+          if (Q.end) upd.endDate = Q.end;
+          if (P.rows.length > Q.rows.length) note = `срок −${P.rows.length - Q.rows.length} мес.`;
+        }
+      }
+      const recChange = rec && (full || (mode === "pay" && upd.monthlyPayment));
+      const data = { type: "expense", amount, currency: cur, date, category: "Кредиты и проценты", accountId: acc ? acc.id : null, toAccountId: null, toAmount: null,
+        note: `Досрочное погашение: ${l.name}`, liabId: l.id, interest: 0, principal: princ, early: true,
+        loanPrev: { monthlyPayment: l.monthlyPayment ?? null, endDate: l.endDate ?? null },
+        recPrev: recChange ? { id: rec.id, amount: rec.amount, active: rec.active !== false } : null };
+      if (acc) try { localStorage.setItem(lastAccKey("expense"), acc.id); } catch (e) {}
+      const r = saveTx(null, data);
+      const writes = [r.done];
+      if (Object.keys(upd).length) writes.push(F.updateDoc(F.doc(db, "users", S.viewUid, "liabilities", l.id), { ...upd, updatedAt: F.serverTimestamp() }));
+      if (recChange) writes.push(F.updateDoc(F.doc(db, "users", S.viewUid, "recurring", rec.id), full ? { active: false } : { amount: rnd(convert(upd.monthlyPayment, lc, rec.currency || lc) ?? upd.monthlyPayment) }));
+      closeModal();
+      toast(full ? `✓ Кредит «${l.name}» погашен полностью${acc ? ` · −${fmtMoney(amount, cur, 0)} с «${acc.name}»` : ""}`
+        : `✓ Досрочно погашено ${fmtMoney(princ, lc, 0)}${note ? " · " + note : ""}${acc ? ` · с «${acc.name}»` : ""}`,
+        { label: "Отменить", run: () => deleteTx({ id: r.id, ...data }).then(() => toast("Досрочное погашение отменено")).catch((e) => toast("⚠️ " + errText(e))) });
+      Promise.all(writes).catch((e) => toast("⚠️ Не сохранилось: " + errText(e)));
     }
     extra.addEventListener("input", () => { const pos = extra.selectionStart; drawCalc(); extra.focus(); try { extra.setSelectionRange(pos, pos); } catch (e) {} });
     drawSched(); drawCalc();
@@ -2550,11 +2648,12 @@ async function start() {
         h("button", { type: "button", onclick: () => openPayForm(l) }, "💸 Внести платёж"),
         h("button", { type: "button", class: "ghost", onclick: () => openForm("liabilities", l) }, "✏️ Изменить")),
       h("button", { type: "button", class: "ghost block", style: "margin-top:8px", onclick: toggleRec }, rec ? "🔁 Платёж записывается сам · отключить" : "🔁 Записывать платёж сам каждый месяц"),
-      h("div", { class: "card", style: "margin:12px 0 0" }, h("h2", {}, "🧮 Досрочное погашение"), calcBox),
+      +l.balance > 0 && h("div", { class: "card", style: "margin:12px 0 0" }, h("h2", {}, "💰 Досрочное погашение"), calcBox),
       h("div", { class: "card", style: "margin:12px 0 0" }, h("h2", {}, "📅 График платежей"), sched));
     const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
     modalRoot.replaceChildren(overlay);
     document.body.style.overflow = "hidden";
+    if (focusEarly) setTimeout(() => { try { calcBox.scrollIntoView({ block: "center" }); } catch (e) {} extra.focus(); }, 60);
   }
 
   // ---------- регулярные платежи ----------
@@ -2988,16 +3087,18 @@ async function start() {
         text: netGrowth != null ? `За год ${netGrowth >= 0 ? "+" : ""}${fmtNum(Math.round(netGrowth * 10) / 10)}%` : `Станет видно через год истории${firstSnap ? " (ведётся с " + fmtDay(firstSnap) + ")" : ""}` }
     ];
     const recs = [];
-    if (idle > Math.max(100000, t.assets * 0.02)) recs.push({ ico: "💰", text: `${fmtMoney(idle, base, 0)} на картах и наличными не приносят дохода (подушка ${fmtMoney(cushion, base, 0)} оставлена). На депозите под ${fmtNum(st.targetYield)}% это было бы ≈ ${fmtMoney(lost(idle), base, 0)} в год.` });
-    for (const d of debts.filter((x) => x.expensive)) recs.push({ ico: "💳", text: `Долг «${d.l.name}» под ${fmtNum(d.rate)}% дороже, чем приносят активы. Гасите его досрочно в первую очередь — это ≈ ${fmtMoney(d.costYear, base, 0)} процентов в год.` });
-    for (const x of by("none").filter((x) => x.vEnd >= t.assets * 0.02).sort((a, b) => b.vEnd - a.vEnd)) recs.push({ ico: "🔴", item: x, text: `«${x.name}» (${fmtMoney(x.vEnd, base, 0)}) не приносит дохода. Сдайте в аренду, продайте или переложите в доходный актив — иначе упускаете ≈ ${fmtMoney(lost(x.vEnd), base, 0)} в год.` });
-    for (const x of by("down")) recs.push({ ico: "📉", item: x, text: `«${x.name}» дешевеет: ${fmtNum(Math.round(x.changePct * 10) / 10)}% с ${fmtDay(x.start[0])}. Проверьте рыночную цену и решите — держать или продавать.` });
-    for (const x of by("low").filter((x) => x.vEnd >= t.assets * 0.02)) recs.push({ ico: "🟡", item: x, text: `«${x.name}» приносит ${x.yieldPct != null ? fmtNum(Math.round(x.yieldPct * 10) / 10) + "%" : "мало"} — ниже цели ${fmtNum(st.targetYield)}%. Поднимите доход, сократите расходы на содержание или замените актив.` });
-    if (by("nodata").length) recs.push({ ico: "⚪", text: `Для ${by("nodata").length} ${plural(by("nodata").length, "актива", "активов", "активов")} не хватает данных: укажите цену и дату покупки и доход в месяц (или привязывайте доходы к активу) — тогда отдача посчитается.` });
-    for (const d of debts.filter((x) => x.noRate)) recs.push({ ico: "❔", text: `У долга «${d.l.name}» не указана ставка — без неё не видно, сколько он стоит.` });
+    if (idle > Math.max(100000, t.assets * 0.02)) recs.push({ ico: "💰", text: `${fmtMoney(idle, base, 0)} на картах и наличными не приносят дохода (подушка ${fmtMoney(cushion, base, 0)} оставлена). На депозите под ${fmtNum(st.targetYield)}% это было бы ≈ ${fmtMoney(lost(idle), base, 0)} в год.` , act: (() => { const dep = S.data.accounts.filter((a) => a.type === "deposit"); return dep.length ? ["🔁 На депозит", () => openTxForm(null, "transfer", { toAccountId: dep[0].id, note: "На депозит" })] : ["+ Открыть депозит", () => openForm("accounts", null, { type: "deposit", name: "Депозит" })]; })() });
+    for (const d of debts.filter((x) => x.expensive)) recs.push({ ico: "💳", text: `Долг «${d.l.name}» под ${fmtNum(d.rate)}% дороже, чем приносят активы. Гасите его досрочно в первую очередь — это ≈ ${fmtMoney(d.costYear, base, 0)} процентов в год.` , act: ["💰 Погасить досрочно", () => openDebtSheet(d.l, true)] });
+    for (const x of by("none").filter((x) => x.vEnd >= t.assets * 0.02).sort((a, b) => b.vEnd - a.vEnd)) recs.push({ ico: "🔴", item: x, text: `«${x.name}» (${fmtMoney(x.vEnd, base, 0)}) не приносит дохода. Сдайте в аренду, продайте или переложите в доходный актив — иначе упускаете ≈ ${fmtMoney(lost(x.vEnd), base, 0)} в год.` , act: ["Подробнее", () => openPerfSheet(x)] });
+    for (const x of by("down")) recs.push({ ico: "📉", item: x, text: `«${x.name}» дешевеет: ${fmtNum(Math.round(x.changePct * 10) / 10)}% с ${fmtDay(x.start[0])}. Проверьте рыночную цену и решите — держать или продавать.` , act: [x.sec && x.it ? "✏️ Обновить цену" : "Подробнее", () => x.sec && x.it ? openForm(x.sec, x.it) : openPerfSheet(x)] });
+    for (const x of by("low").filter((x) => x.vEnd >= t.assets * 0.02)) recs.push({ ico: "🟡", item: x, text: `«${x.name}» приносит ${x.yieldPct != null ? fmtNum(Math.round(x.yieldPct * 10) / 10) + "%" : "мало"} — ниже цели ${fmtNum(st.targetYield)}%. Поднимите доход, сократите расходы на содержание или замените актив.` , act: ["Подробнее", () => openPerfSheet(x)] });
+    if (by("nodata").length) recs.push({ ico: "⚪", text: `Для ${by("nodata").length} ${plural(by("nodata").length, "актива", "активов", "активов")} не хватает данных: укажите цену и дату покупки и доход в месяц (или привязывайте доходы к активу) — тогда отдача посчитается.` , act: ["✏️ Заполнить", () => { const x = by("nodata")[0]; if (x && x.sec && x.it) openForm(x.sec, x.it); else if (x) openPerfSheet(x); }] });
+    for (const d of debts.filter((x) => x.noRate)) recs.push({ ico: "❔", text: `У долга «${d.l.name}» не указана ставка — без неё не видно, сколько он стоит.` , act: ["✏️ Указать ставку", () => openForm("liabilities", d.l)] });
     return { st, base, t, from, to, P, debts, avgExp, cushion, deposits, idle, avgYield, share, earning, netGrowth, firstSnap, rules, recs, by };
   }
   const pct1 = (v) => (v >= 0 ? "+" : "") + fmtNum(Math.round(v * 10) / 10) + "%";
+  const recRow = (r) => h("div", { class: "row", style: "margin:6px 0;align-items:flex-start;gap:8px" }, h("div", { class: "ico" }, r.ico), h("div", { class: "grow small-text" }, r.text),
+    r.act && h("button", { type: "button", class: "small ghost no-print", style: "white-space:nowrap;flex-shrink:0", onclick: r.act[1] }, r.act[0]));
   function yieldRow(x) {
     const base = baseCur(), [ico, , cls] = YIELD_ST[x.status];
     const bits = [];
@@ -3052,7 +3153,7 @@ async function start() {
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Деньги без процентов"), h("div", { class: "v num" + (R.idle > 0 ? " neg" : "") }, fmtMoney(R.P.cash, base, 0)), h("div", { class: "d muted" }, R.idle > 0 ? `сверх подушки ${fmtMoney(R.idle, base, 0)}` : "в пределах подушки"))),
       R.recs.length > 0 && h("div", { class: "card", style: "border-color:#f0d9a8;background:#fffaf0" },
         h("div", { class: "card-head" }, h("h2", {}, "Что сделать")),
-        R.recs.slice(0, 8).map((r) => h("div", { class: "row", style: "margin:6px 0;align-items:flex-start" }, h("div", { class: "ico" }, r.ico), h("div", { class: "grow small-text" }, r.text)))),
+        R.recs.slice(0, 8).map(recRow)),
       groups.map(([k, list]) => h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, `${YIELD_ST[k][0]} ${YIELD_ST[k][1]}`), h("span", { class: "muted small-text num" }, fmtMoney(sum(list.map((x) => x.vEnd)), base, 0))),
         list.map(yieldRow))),
@@ -3203,7 +3304,7 @@ async function start() {
     const R = capitalReview();
     block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "🧭 Стратегия сейчас"), h("button", { class: "add", onclick: openStrategyForm }, "Настроить")), rulesList(R.rules)));
     if (R.recs.length) block.push(h("div", { class: "card", style: "border-color:#f0d9a8;background:#fffaf0" }, h("div", { class: "card-head" }, h("h2", {}, "Выводы и что сделать")),
-      R.recs.slice(0, 6).map((x) => h("div", { class: "row", style: "margin:6px 0;align-items:flex-start" }, h("div", { class: "ico" }, x.ico), h("div", { class: "grow small-text" }, x.text)))));
+      R.recs.slice(0, 6).map(recRow)));
     return [nav, ...block];
   }
 
@@ -3666,11 +3767,11 @@ async function start() {
 
   // ---------- модальное окно с формой ----------
   function closeModal() { modalRoot.replaceChildren(); document.body.style.overflow = ""; }
-  function openForm(section, item) {
+  function openForm(section, item, preset) {
     const spec = section === "accounts" ? F_ACCOUNT : section === "assets" ? F_ASSET : F_LIAB;
     const defaults = section === "accounts" ? { type: "card" } : section === "assets" ? { category: "realty" } : { kind: "loan" };
     const isNew = !item;
-    const d = { currency: baseCur(), ...defaults, ...(item || {}) };
+    const d = { currency: baseCur(), ...defaults, ...(preset || {}), ...(item || {}) };
     const inputs = {};
     let confirmDel = false;
     const box = h("div", {});
@@ -4202,7 +4303,7 @@ async function start() {
       h("select", { "aria-label": "Категория", onchange: (e) => { S.txCat = e.target.value; S.txShow = 60; render(); } }, [h("option", { value: "" }, "Все категории"), ...usedC.map((c) => h("option", { value: c, selected: c === S.txCat }, c))]),
       h("select", { "aria-label": "Счёт", onchange: (e) => { S.txAcc = e.target.value; S.txShow = 60; render(); } }, [h("option", { value: "" }, "Все счета"), ...S.data.accounts.map((a) => h("option", { value: a.id, selected: a.id === S.txAcc }, a.name))]),
       h("select", { "aria-label": "Период", onchange: (e) => { S.txPer = e.target.value; S.txShow = 60; render(); } }, [["all", "За всё время"], ["month", "Этот месяц"], ["prev", "Прошлый месяц"], ["3m", "3 месяца"], ["year", "С начала года"]].map(([k, t]) => h("option", { value: k, selected: k === S.txPer }, t))),
-      h("button", { class: "ghost small", onclick: () => exportTx(txFiltered()) }, "⬇️ В Excel"));
+      h("button", { class: "ghost small", onclick: () => { const l = txFiltered(); if (!l.length) return toast("Нет операций для выгрузки — измените фильтры"); toast("Готовлю файл для Excel…"); exportTx(l); } }, "⬇️ В Excel"));
 
     const unc = uncList().length;
     return [

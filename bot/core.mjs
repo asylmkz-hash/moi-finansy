@@ -330,7 +330,7 @@ export function makeBot({ token, sa, guess = () => "", stt = null }) {
     for (const l of liabs) {
       if (!l.paymentDay || !(l.balance > 0) || recs.some((x) => x.liabId === l.id && x.active !== false)) continue;
       const due = dueDate(y, m, l.paymentDay);
-      if ((due === t || due === tm) && !monthTx.some((x) => x.liabId === l.id)) out.push(`💳 ${l.name}: платёж ${l.monthlyPayment ? fmt(l.monthlyPayment, l.currency) : ""} ${due === t ? "сегодня" : "завтра"}`);
+      if ((due === t || due === tm) && !monthTx.some((x) => x.liabId === l.id && !x.early)) out.push(`💳 ${l.name}: платёж ${l.monthlyPayment ? fmt(l.monthlyPayment, l.currency) : ""} ${due === t ? "сегодня" : "завтра"}`);
     }
     for (const x of recs) {
       if (x.active === false) continue;
