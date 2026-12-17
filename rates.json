@@ -1,11 +1,11 @@
 {
   "source": "KASE",
   "note": "Средневзвешенные курсы биржевых торгов KASE; цены бумаг — KASE и Yahoo Finance",
-  "updated": "2026-12-17T09:39:55.141Z",
+  "updated": "2026-12-17T11:33:15.479Z",
   "kzt": {
     "USD": {
-      "rate": 467.5,
-      "date": "2026-12-15",
+      "rate": 464.16,
+      "date": "2026-12-17",
       "symbol": "USDKZT_TOM",
       "kind": "weighted"
     },
@@ -36,57 +36,57 @@
   },
   "prices": {
     "KASE:KSPI": {
-      "price": 40048,
+      "price": 40076,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:HSBK": {
-      "price": 379.96,
+      "price": 380.89,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KCEL": {
-      "price": 3200,
+      "price": 3203,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KZTO": {
-      "price": 1363.18,
+      "price": 1369.98,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KEGC": {
-      "price": 1541,
+      "price": 1537.5,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KZAP": {
-      "price": 26275,
+      "price": 26180,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KMGZ": {
-      "price": 35850.99,
+      "price": 35800,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:CCBN": {
-      "price": 5715.01,
+      "price": 5737.79,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:AIRA": {
-      "price": 714.07,
+      "price": 715,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KZTK": {
-      "price": 46201.39,
+      "price": 45900.51,
       "currency": "KZT",
       "date": "2026-12-17"
     },
     "KASE:KZTKp": {
-      "price": 25924,
+      "price": 26080,
       "currency": "KZT",
       "date": "2026-12-17"
     },
@@ -116,7 +116,7 @@
       "date": "2026-12-16"
     },
     "KASE:GDX_KZ": {
-      "price": 77.49,
+      "price": 76.86,
       "currency": "USD",
       "date": "2026-12-17"
     },
