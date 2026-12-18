@@ -1,11 +1,11 @@
 {
   "source": "KASE",
   "note": "Средневзвешенные курсы биржевых торгов KASE; цены бумаг — KASE и Yahoo Finance",
-  "updated": "2026-12-18T09:27:39.828Z",
+  "updated": "2026-12-18T11:06:00.277Z",
   "kzt": {
     "USD": {
-      "rate": 463.93,
-      "date": "2026-12-17",
+      "rate": 463.02,
+      "date": "2026-12-18",
       "symbol": "USDKZT_TOM",
       "kind": "weighted"
     },
@@ -36,47 +36,47 @@
   },
   "prices": {
     "KASE:KSPI": {
-      "price": 40100,
+      "price": 40199.9,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:HSBK": {
-      "price": 377.88,
+      "price": 377.97,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:KCEL": {
-      "price": 3210,
+      "price": 3206.87,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:KZTO": {
-      "price": 1367.04,
+      "price": 1376.98,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:KEGC": {
-      "price": 1543,
+      "price": 1540,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:KZAP": {
-      "price": 26340,
+      "price": 26394.98,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:KMGZ": {
-      "price": 35851,
+      "price": 35853,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:CCBN": {
-      "price": 5711.03,
+      "price": 5712,
       "currency": "KZT",
       "date": "2026-12-18"
     },
     "KASE:AIRA": {
-      "price": 713.05,
+      "price": 710.02,
       "currency": "KZT",
       "date": "2026-12-18"
     },
@@ -86,7 +86,7 @@
       "date": "2026-12-18"
     },
     "KASE:KZTKp": {
-      "price": 25821,
+      "price": 25700.77,
       "currency": "KZT",
       "date": "2026-12-18"
     },
@@ -96,7 +96,7 @@
       "date": "2026-12-18"
     },
     "KASE:RAHT": {
-      "price": 16751,
+      "price": 17000,
       "currency": "KZT",
       "date": "2026-12-18"
     },
@@ -106,7 +106,7 @@
       "date": "2026-12-18"
     },
     "KASE:MMGZp": {
-      "price": 6174.1,
+      "price": 6151,
       "currency": "KZT",
       "date": "2026-12-18"
     },
