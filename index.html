@@ -157,6 +157,7 @@
   .quick .inc { background: var(--ok-bg); color: var(--ok); }
   .qmark { background: rgba(255,255,255,.14); color: #fff; width: 22px; height: 22px; border-radius: 50%; padding: 0; font-size: 13px; margin-left: 6px; vertical-align: 1px; }
   .explain { background: rgba(255,255,255,.1); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #d6ebe7; margin: 0 0 10px; }
+  .netbar { position: sticky; top: 0; z-index: 45; background: #fdf1d8; color: #6b4500; font-size: 13px; line-height: 1.35; text-align: center; padding: 6px 12px; border-bottom: 1px solid #f0d9a8; }
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 24px); background: #14201f; color: #fff; border-radius: 12px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; z-index: 40; box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 15px; }
   .toast button { background: none; color: #8fe0c0; padding: 4px 6px; font-size: 15px; }
   nav button .i { display: block; font-size: 21px; line-height: 1.1; margin-bottom: 2px; }
@@ -805,6 +806,24 @@ function isOwnTransfer(desc, type) {
   if (OWN_RX.test(d)) return true;
   return type === "income" && TOPUP_RX.test(d.trim());
 }
+// платёж по кредиту из выписки → какой долг он гасит (по названию долга в описании)
+const DEBT_WORD = /(погаш|кредит|рассроч|ипотек|займ|долг|red\b|loan)/i;
+const DEBT_GEN = new Set(["кредит", "кредита", "долг", "заем", "займ", "банк", "bank", "мой", "моя"]);
+function matchLiab(desc, liabs) {
+  const d = String(desc || "").toLowerCase().replace(/ё/g, "е");
+  if (!DEBT_WORD.test(d)) return null;
+  const stem = (w) => (w.length > 5 ? w.slice(0, w.length - 2) : w);
+  let best = null, bestN = 0;
+  for (const l of liabs) {
+    if (!(+l.balance > 0)) continue;
+    const name = String(l.name || "").toLowerCase().replace(/ё/g, "е");
+    const words = name.split(/[^a-zа-я0-9]+/).filter((w) => w.length >= 3 && !DEBT_GEN.has(w));
+    if (!words.length) continue;
+    const ok = words.every((w) => { const b = BANKS.find(([, rx]) => rx.test(w)); return b ? b[1].test(d) : d.includes(stem(w)); });
+    if (ok && words.length > bestN) { best = l; bestN = words.length; }
+  }
+  return best;
+}
 // с какого (на какой) своего счёта — по словам в описании
 function guessPeer(desc, accounts, selfId) {
   const d = String(desc || "");
@@ -945,8 +964,11 @@ async function decodeRemont(raw) {
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
-const APP_VER = "2026-12-11b";
+const APP_VER = "2026-12-19";
 const CHANGES = [
+  ["📶", "Приложение открывается и без интернета: данные с телефона, изменения отправятся, когда появится связь"],
+  ["💳", "Выписка: платёж по кредиту («Погашение Kaspi Red» и т.п.) сам уменьшает долг"],
+  ["🛡", "Автоплатежи пишутся только после связи с сервером — без двойных списаний при работе с двух устройств"],
   ["🏦", "Выписка: пополнения и переводы между своими счетами загружаются и увеличивают счёт выписки (Kaspi, Halyk…), со счёта-источника списывается. В доходы они не попадают. Перед загрузкой видно: «остаток было → станет»"],
   ["💰", "Досрочное погашение кредита: выберите счёт, с которого списать, — долг, остаток счёта, платёж или срок пересчитаются сами. Можно отменить"],
   ["🎯", "Пополнение цели со счёта: деньги переходят в копилку цели, остаток счёта уменьшается, капитал считается верно"],
@@ -1030,8 +1052,13 @@ if (!cfg || !cfg.apiKey || cfg.apiKey.includes("ВСТАВЬТЕ")) {
   show(h("div", { class: "hero" }, h("h1", {}, "Мои финансы"), h("p", { class: "muted" }, "Приложение ещё не подключено к базе.")),
        h("div", { class: "card" }, h("p", {}, "Вставьте настройки Firebase в файл config.js и обновите страницу.")));
 } else {
-  start().catch((e) => show(h("div", { class: "card" }, h("h2", {}, "Не удалось запустить приложение"), h("p", { class: "muted" }, errText(e)))));
+  start().catch((e) => show(h("div", { class: "card" }, h("h2", {}, "Не удалось запустить приложение"),
+    h("p", { class: "muted" }, navigator.onLine !== false ? errText(e) : "Нет интернета. Подключитесь один раз — после этого приложение будет открываться и без связи."))));
 }
+// нет интернета — данные с телефона, изменения отправятся позже
+const netBar = h("div", { class: "netbar no-print", role: "status" }, "Нет интернета — показаны данные с телефона. Изменения отправятся, когда появится связь.");
+function drawNet() { if (navigator.onLine !== false) netBar.remove(); else if (!netBar.isConnected) document.body.prepend(netBar); }
+window.addEventListener("online", drawNet); window.addEventListener("offline", drawNet); drawNet();
 
 async function start() {
   const [{ initializeApp }, A, F] = await Promise.all([
@@ -1123,13 +1150,24 @@ async function start() {
     }
   }
 
+  // подписка, которая знает, пришли данные с сервера или из копии на устройстве (копия может быть устаревшей)
+  function liveSnap(ref, name, cb, onErr) {
+    return F.onSnapshot(ref, { includeMetadataChanges: true }, (q) => {
+      const synced = !(q.metadata && q.metadata.fromCache);
+      const changed = !S.loaded[name] || !q.docChanges || q.docChanges().length > 0;
+      const was = S.synced[name];
+      S.synced[name] = synced;
+      if (changed) cb(q);
+      else if (synced && !was) render();
+    }, onErr);
+  }
   function openBudget(uid) {
     stopData();
     S.viewUid = uid;
     S.viewProfile = uid === S.user.uid ? S.profile : (S.users.find((x) => x.id === uid) || null);
     S.data = { accounts: [], assets: [], liabilities: [], goals: [] };
-    S.loaded = {}; S.dataErr = null; S.tx = []; S.budget = {}; S.archive = {}; S.txShow = 60;
-    dataUnsubs.push(F.onSnapshot(F.query(F.collection(db, "users", uid, "transactions"), F.where("date", ">=", TX_FROM)), (q) => {
+    S.loaded = {}; S.synced = {}; S.dataErr = null; S.tx = []; S.budget = {}; S.archive = {}; S.txShow = 60;
+    dataUnsubs.push(liveSnap(F.query(F.collection(db, "users", uid, "transactions"), F.where("date", ">=", TX_FROM)), "tx", (q) => {
       S.tx = q.docs.map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.date || "").localeCompare(a.date || "") || ((b.ts || 0) - (a.ts || 0)));
       S.loaded.tx = true; S.archive = {};
@@ -1152,11 +1190,11 @@ async function start() {
       S.remont = (d.exists && d.exists() ? d.data() : null) || null; render();
     }, () => {}));
     S.snaps = {}; S.strategy = null; S.recurring = [];
-    dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, "recurring"), (q) => {
+    dataUnsubs.push(liveSnap(F.collection(db, "users", uid, "recurring"), "recurring", (q) => {
       S.recurring = q.docs.map((d) => ({ id: d.id, ...d.data() }));
       S.loaded.recurring = true; render();
     }, () => { S.loaded.recurring = true; render(); }));
-    dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, "snapshots"), (q) => {
+    dataUnsubs.push(liveSnap(F.collection(db, "users", uid, "snapshots"), "snaps", (q) => {
       S.snaps = {}; q.docs.forEach((d) => { S.snaps[d.id] = d.data(); });
       S.loaded.snaps = true; render();
     }, () => { S.loaded.snaps = true; render(); }));
@@ -1164,7 +1202,7 @@ async function start() {
       S.strategy = (d.exists && d.exists() ? d.data() : null) || null; render();
     }, () => {}));
     for (const sec of ["accounts", "assets", "liabilities", "goals"]) {
-      dataUnsubs.push(F.onSnapshot(F.collection(db, "users", uid, sec), (q) => {
+      dataUnsubs.push(liveSnap(F.collection(db, "users", uid, sec), sec, (q) => {
         S.data[sec] = q.docs.map((d) => ({ id: d.id, ...d.data() }))
           .sort((a, b) => (a.name || "").localeCompare(b.name || "", "ru"));
         S.loaded[sec] = true;
@@ -1507,36 +1545,6 @@ async function start() {
     if (isNew) setTimeout(() => el.amount && el.amount.focus(), 50);
   }
 
-  function openLimitsForm() {
-    const base = baseCur();
-    const limits = { ...((S.budget && S.budget.limits) || {}) };
-    const inputs = {};
-    const box = h("div", {});
-    const rows = catList("expense").filter((c) => c !== "Перевод").map((c) => {
-      const inp = h("input", { type: "text", inputmode: "decimal", placeholder: "без лимита", value: limits[c] ? String(limits[c]) : "", style: "padding:9px" });
-      inputs[c] = inp;
-      return h("div", { class: "row", style: "margin-top:8px" }, h("div", { class: "ico" }, catIcon(c) || "•"), h("div", { class: "grow" }, c), h("div", { style: "width:130px" }, inp));
-    });
-    async function submit(ev) {
-      ev.preventDefault();
-      const out = {};
-      for (const [c, inp] of Object.entries(inputs)) {
-        const v = parseNum(inp.value);
-        if (Number.isNaN(v)) return box.replaceChildren(h("div", { class: "err" }, `«${c}»: введите число.`));
-        if (v && v > 0) out[c] = v;
-      }
-      background(F.setDoc(F.doc(db, "users", S.viewUid, "settings", "budget"), { limits: out, currency: base, updatedAt: F.serverTimestamp() })
-        .then(() => logEdit("settings", "budget", "update", "лимиты расходов")), "✓ Лимиты сохранены");
-    }
-    const sheet = h("form", { class: "sheet", onsubmit: submit },
-      h("div", { class: "sheet-head" }, h("h2", {}, "Лимиты на месяц"), h("button", { type: "button", class: "x", onclick: closeModal }, "×")),
-      h("p", { class: "muted small-text" }, `Сколько вы готовы тратить в месяц по каждой категории, в ${base}. Пустое поле — без лимита.`),
-      rows, box, h("button", { type: "submit", class: "block" }, "Сохранить"));
-    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
-    modalRoot.replaceChildren(overlay);
-    document.body.style.overflow = "hidden";
-  }
-
   // ---------- накопления ----------
   function goalSaved(g) {
     const acc = g.accountId && S.data.accounts.find((a) => a.id === g.accountId);
@@ -1800,7 +1808,6 @@ async function start() {
     }
     // быстрое заполнение
     const div = (m, k) => Object.fromEntries(Object.entries(m || {}).map(([c, v]) => [c, v / k]));
-    const mul = (m, k) => Object.fromEntries(Object.entries(m || {}).map(([c, v]) => [c, v * k]));
     function setVals(tp, m) { vals[tp] = {}; for (const [c, v] of Object.entries(m || {})) if (v > 0) vals[tp][c] = Math.round(v); }
     function fill(kind) {
       readInputs();
@@ -2732,6 +2739,8 @@ async function start() {
   let recRun = false;
   function maybeRecurring() {
     if (recRun || viewingOther() || S.locked || !S.viewUid || !S.loaded.recurring || !S.loaded.tx || !S.loaded.accounts || !S.loaded.liabilities) return;
+    // только по данным с сервера: в копии на устройстве может не быть платежа, записанного с другого устройства
+    if (!S.synced.recurring || !S.synced.tx || !S.synced.accounts || !S.synced.liabilities) return;
     const todo = [];
     for (const x of S.recurring) if (x.active !== false && x.auto) for (const occ of recDue(x)) if (!recBusy.has(x.id + ":" + occ.mid)) todo.push([x, occ]);
     if (!todo.length) return;
@@ -3010,6 +3019,7 @@ async function start() {
   // раз в день (и при заметном изменении) обновляем снимок текущего месяца: open — первое состояние месяца, close — последнее
   function maybeSnapshot() {
     if (snapBusy || viewingOther() || S.locked || !S.viewUid || !S.loaded.snaps || !S.loaded.accounts || !S.loaded.assets || !S.loaded.liabilities || !(S.rates && S.rates.rates)) return;
+    if (!S.synced.snaps || !S.synced.accounts || !S.synced.assets || !S.synced.liabilities) return;
     if (!S.data.accounts.length && !S.data.assets.length && !S.data.liabilities.length) return;
     if (totals().miss.length) return;
     const st = snapState(), mid = monthId(parseYmd(st.at)), cur = S.snaps[mid];
@@ -3633,7 +3643,8 @@ async function start() {
       const base = `${t.date}|${t.type}|${t.amount}|${mkey}`;
       const n = (occ[t.file + "|" + base] = (occ[t.file + "|" + base] || 0) + 1);
       const xfer = isOwnTransfer(t.desc, t.type);
-      return { ...t, key: base + "#" + n, mkey, cat: xfer ? "" : guessCategory(t.desc, t.type, info.learned), on: true, dup: "", xfer, peer: xfer ? guessPeer(t.desc, accs, accId) : null };
+      const liab = !xfer && t.type === "expense" ? matchLiab(t.desc, S.data.liabilities) : null;
+      return { ...t, key: base + "#" + n, mkey, cat: liab ? "Кредиты и проценты" : xfer ? "" : guessCategory(t.desc, t.type, info.learned), on: true, dup: "", xfer, peer: xfer ? guessPeer(t.desc, accs, accId) : null, liabId: liab ? liab.id : null };
     }).sort((a, b) => b.date.localeCompare(a.date));
     // повторная загрузка той же выписки и операции, уже внесённые вручную
     const loaded = new Set(S.tx.filter((t) => t.importKey).map((t) => t.importKey));
@@ -3647,6 +3658,10 @@ async function start() {
       if (loaded.has(r.key) || seen.has(r.key)) { r.dup = "уже загружено"; r.on = false; }
       else if (r.xfer) { const k = `${r.date}|${r.amount}`; if (manualX[k]) { manualX[k]--; r.dup = "этот перевод уже есть в приложении"; r.on = false; } }
       else { const k = `${r.date}|${r.type}|${r.amount}`; if (manual[k]) { manual[k]--; r.dup = "похоже, уже внесено вручную"; r.on = false; } }
+      if (r.on && r.liabId && S.tx.some((t) => t.liabId === r.liabId && !t.early && !t.importKey && (t.date || "").slice(0, 7) === r.date.slice(0, 7))) {
+        const l = S.data.liabilities.find((x) => x.id === r.liabId);
+        r.dup = `платёж по «${l ? l.name : "долгу"}» за этот месяц уже записан`; r.on = false;
+      }
       seen.add(r.key);
     }
     // остаток из выписки — в валюте счёта
@@ -3679,11 +3694,12 @@ async function start() {
         h("option", { value: "__skip" }, "✕ Не загружать")]);
       sel.addEventListener("change", () => {
         const v = sel.value;
-        if (v === "__xfer") { r.xfer = true; r.cat = ""; r.peer = guessPeer(r.desc, accs, accId); }
-        else if (v === "__flip") { r.type = r.type === "expense" ? "income" : "expense"; r.cat = guessCategory(r.desc, r.type, info.learned); }
+        if (v === "__xfer") { r.xfer = true; r.cat = ""; r.liabId = null; r.peer = guessPeer(r.desc, accs, accId); }
+        else if (v === "__flip") { r.liabId = null; r.type = r.type === "expense" ? "income" : "expense"; r.cat = guessCategory(r.desc, r.type, info.learned); }
         else if (v === "__skip") r.on = false;
         else {
           r.cat = v;
+          if (v !== "Кредиты и проценты") r.liabId = null;
           // тот же продавец — та же категория
           if (v && r.mkey) for (const o of rows) if (o !== r && o.on && o.mkey === r.mkey && o.type === r.type && !o.cat) o.cat = v;
         }
@@ -3743,7 +3759,8 @@ async function start() {
         h("div", { style: "min-width:0" }, h("div", { class: "ellipsis", style: "font-weight:600" }, r.desc || "(без описания)"),
           h("div", { class: "muted small-text" }, dayLabel(r.date) + (r.dup ? " · " + r.dup : ""))),
         h("div", { class: "num " + (r.xfer ? "" : r.type === "income" ? "pos" : "neg"), style: "font-weight:600;white-space:nowrap" }, (r.type === "income" ? "+" : "−") + fmtMoney(r.amount, r.cur && r.cur !== cur ? r.cur : cur)),
-        r.on ? (r.xfer ? peerSelect(r) : catSelect(r)) : null)));
+        r.on ? (r.xfer ? peerSelect(r) : catSelect(r)) : null,
+        r.on && r.liabId ? h("div", { class: "muted small-text" }, `↳ уменьшит долг «${(S.data.liabilities.find((x) => x.id === r.liabId) || {}).name || ""}»`) : null)));
       saveBtn.textContent = on.length ? `Загрузить ${on.length} ${plural(on.length, "операцию", "операции", "операций")}` : "Нечего загружать";
       saveBtn.disabled = !on.length;
     }
@@ -3758,7 +3775,7 @@ async function start() {
         const col = F.collection(db, "users", S.viewUid, "transactions");
         const now = Date.now();
         let delta = 0;
-        const peerDelta = {};
+        const peerDelta = {}, liabDelta = {};
         for (let i = 0; i < on.length; i += 400) {
           const batch = F.writeBatch(db);
           on.slice(i, i + 400).forEach((r, j) => {
@@ -3775,7 +3792,10 @@ async function start() {
                 : { accountId: a ? a.id : null, amount, currency: cur, toAccountId: p ? p.id : null, toAmount: pAmt };
               batch.set(F.doc(col), { type: "transfer", category: "Перевод", ...t, ...(a && noBal ? { noBalAcc: a.id } : {}), ...common });
             } else {
-              batch.set(F.doc(col), { type: r.type, amount, currency: cur, category: r.cat || "", accountId: a ? a.id : null, toAccountId: null, toAmount: null, noBal, ...(r.notXfer ? { notXfer: true } : {}), ...common });
+              const l = r.liabId && r.type === "expense" && S.data.liabilities.find((x) => x.id === r.liabId);
+              const split = l ? loanSplit(l, amount, cur) : null;
+              if (split && split.principal > 0) liabDelta[l.id] = (liabDelta[l.id] || 0) + split.principal;
+              batch.set(F.doc(col), { type: r.type, amount, currency: cur, category: r.cat || "", accountId: a ? a.id : null, toAccountId: null, toAmount: null, noBal, ...(r.notXfer ? { notXfer: true } : {}), ...(split ? split : {}), ...common });
             }
           });
           await batch.commit();
@@ -3787,6 +3807,7 @@ async function start() {
           await F.updateDoc(F.doc(db, "users", S.viewUid, "accounts", a.id), {
             balance: mode === "apply" ? F.increment(Math.round(delta * 100) / 100) : newBal, history: hist, updatedAt: F.serverTimestamp() });
         }
+        for (const [id, v] of Object.entries(liabDelta)) if (v) await F.updateDoc(F.doc(db, "users", S.viewUid, "liabilities", id), { balance: F.increment(-Math.round(v * 100) / 100), updatedAt: F.serverTimestamp() });
         for (const [id, v] of Object.entries(peerDelta)) if (v) await F.updateDoc(F.doc(db, "users", S.viewUid, "accounts", id), { balance: F.increment(Math.round(v * 100) / 100), updatedAt: F.serverTimestamp() });
         await learnMerchants(on.filter((r) => !r.xfer && r.cat && r.mkey).map((r) => [r.mkey, r.cat, r.type]));
         if (a) try { localStorage.setItem("mf_imp_acc_" + S.viewUid, a.id); } catch (e) {}

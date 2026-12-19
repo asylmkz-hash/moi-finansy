@@ -4,7 +4,7 @@ name: Проверки
 on:
   push:
     branches: [main]
-    paths: ["index.html", "scripts/**", "bot/**", "worker/**", "tests/**", ".github/workflows/tests.yml"]
+    paths: ["index.html", "sw.js", "scripts/**", "bot/**", "worker/**", "tests/**", ".github/workflows/tests.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -30,6 +30,8 @@ jobs:
         run: node ../scripts/build-rules.mjs
       - name: Приложение — проверки и обход всех кнопок
         run: CRAWL=1 node run.mjs ../index.html
+      - name: Работа без интернета (sw.js)
+        run: node sw-test.mjs
       - name: Разбор сообщений бота
         run: node parse-test.mjs
       - name: Telegram-бот (GitHub и Cloudflare, голосовые)

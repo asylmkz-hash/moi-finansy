@@ -56,10 +56,11 @@ const F = {
     delete: (r) => ops.push(() => store.delete(r.path)),
     commit: async () => { ops.forEach((o) => o()); notify(); }
   }; },
-  onSnapshot: (ref, cb) => {
+  onSnapshot: (ref, a, b) => {
+    const cb = typeof a === "function" ? a : b;
     const isCol = ref.path.split("/").length % 2 === 1;
     const l = { fire: () => {
-      if (isCol) cb({ docs: colDocs(ref.path, ref.filters) });
+      if (isCol) cb({ docs: colDocs(ref.path, ref.filters), metadata: { fromCache: globalThis.FROM_CACHE === true }, docChanges: () => [1] });
       else cb({ exists: () => store.has(ref.path), data: () => store.get(ref.path) });
     } };
     listeners.push(l); setTimeout(l.fire, 0);
@@ -413,6 +414,7 @@ check("12 голов × 500 000 = 6 000 000 (раньше оставалось 5
 // выписка Kaspi: пополнение с депозита — перевод между своими, депозит уменьшается, карта растёт
 store.set("users/U1/accounts/kgold", { name: "Kaspi Gold ₸", type: "card", balance: 10000, currency: "KZT" });
 store.set("users/U1/accounts/kdep", { name: "Kaspi Депозит", type: "deposit", balance: 1000000, currency: "KZT", rate: 14 });
+store.set("users/U1/liabilities/kred", { name: "Kaspi Red", balance: 200000, currency: "KZT", rate: 0 });
 notify(); await tick(80);
 await clickTab("Главная"); await clickTab("Доход/расходы");
 await pickFile("samples/kaspi.pdf");
@@ -423,10 +425,14 @@ const dep = rowOf("Депозита"), depSel = dep && dep.querySelector("select
 check("«С Kaspi Депозита» загружается как пополнение с депозита", dep && dep.querySelector("input").checked && depSel.getAttribute("aria-label") === "Откуда пополнение" && depSel.value === "kdep", depSel && depSel.value);
 const sal = rowOf("зарплаты"), salSel = sal && sal.querySelector("select");
 check("зарплата через «Пополнение» — это доход", salSel && salSel.getAttribute("aria-label") !== "Откуда пополнение" && salSel.value === "Зарплата", salSel && salSel.value);
+const redRow = rowOf("Kaspi Red");
+check("«Погашение Kaspi Red» — платёж по долгу «Kaspi Red»", redRow && redRow.textContent.includes("уменьшит долг «Kaspi Red»") && redRow.querySelector("select").value === "Кредиты и проценты", redRow && redRow.textContent);
 const flatM = () => M().replace(/\s/g, "");
 check("перед загрузкой: остатки «было → станет»", flatM().includes("«KaspiGold₸»10000₸→85432₸") && flatM().includes("«KaspiДепозит»1000000₸→750000₸"), flatM().slice(0, 500));
 $$("#modal button").find((b) => /^Загрузить \d+/.test(b.textContent)).click(); await tick(300);
 const kx = [...store.values()].find((v) => v.type === "transfer" && v.src === "statement" && v.accountId === "kdep");
+const redTx = [...store.values()].find((v) => v.src === "statement" && v.liabId === "kred");
+check("долг «Kaspi Red» уменьшился на 45 000", store.get("users/U1/liabilities/kred").balance === 155000 && redTx && redTx.principal === 45000 && redTx.interest === 0, `${store.get("users/U1/liabilities/kred").balance} ${JSON.stringify(redTx)}`);
 check("перевод «депозит → Kaspi» сохранён", kx && kx.toAccountId === "kgold" && kx.amount === 250000 && kx.noBalAcc === "kgold", JSON.stringify(kx));
 check("остатки: Kaspi 85 432,10 из выписки, депозит 750 000", acc("Kaspi Gold ₸").balance === 85432.1 && acc("Kaspi Депозит").balance === 750000, `${acc("Kaspi Gold ₸").balance} ${acc("Kaspi Депозит").balance}`);
 check("пополнение с депозита не попало в доходы, зарплата — доход", ![...store.values()].some((v) => v.src === "statement" && v.type === "income" && /Депозита/.test(v.note)) && [...store.values()].some((v) => v.src === "statement" && v.type === "income" && v.category === "Зарплата" && v.amount === 100000));
@@ -677,6 +683,18 @@ check("повторно не записывается", recTxs().length === 1);
 const rtId = recTxs()[0][0].split("/").pop();
 txItems().find((x) => x.textContent.includes("Интернет")).click(); await tick();
 btn("Удалить", $("#modal")).click(); await tick(); btn("Точно удалить? Нажмите ещё раз", $("#modal")).click(); await tick(300);
+// копия на устройстве может быть устаревшей: автоплатёж ждёт данных с сервера
+globalThis.FROM_CACHE = true;
+store.set("users/U1/recurring/rcache", { type: "expense", name: "Хостинг", amount: 1990, currency: "KZT", category: "Связь и интернет", accountId: "hal", day: dayNow, auto: true, active: true, startMonth: ymdL(new Date()).slice(0, 7) });
+notify(); await tick(250);
+const cacheTx = () => [...store.values()].filter((v) => v.recId === "rcache");
+check("из копии на устройстве автоплатёж не записывается", cacheTx().length === 0, cacheTx().length);
+globalThis.FROM_CACHE = false; notify(); await tick(300);
+check("после связи с сервером — записан один раз", cacheTx().length === 1, cacheTx().length);
+store.set("users/U1/recurring/rcache", { ...store.get("users/U1/recurring/rcache"), active: false });
+for (const [k, v] of [...store.entries()]) if (v.recId === "rcache") store.delete(k);
+store.set("users/U1/accounts/hal", { ...store.get("users/U1/accounts/hal"), balance: store.get("users/U1/accounts/hal").balance + 1990 });
+notify(); await tick(100);
 check("удалённый регулярный платёж не создаётся заново", recTxs().length === 0 && (store.get(recDoc[0]).skipped || []).length === 1 && acc("Halyk карта").balance === hal0, JSON.stringify(store.get(recDoc[0])) + " " + recTxs().length + " " + (acc("Halyk карта").balance - hal0));
 // «спрашивать меня»
 store.set("users/U1/recurring/rq1", { type: "income", name: "Зарплата", amount: 500000, currency: "KZT", category: "Зарплата", accountId: "hal", day: dayNow, auto: false, active: true, startMonth: ymdL(new Date()).slice(0, 7) });
@@ -883,7 +901,30 @@ const recBtns = $$(".card").filter((c) => /Что сделать|Выводы/.t
 check("у советов есть кнопки действий", recBtns.length > 0, $$(".card").map((c) => c.textContent.slice(0, 40)).join(" | "));
 if (recBtns.length) { recBtns[0].click(); await tick(80); check("кнопка совета открывает действие", !!$("#modal .sheet") || text().includes("Отдача")); }
 
+// нет интернета — полоска сверху, появилась связь — исчезает
+check("при связи полоски нет", !$(".netbar"));
+Object.defineProperty(globalThis.navigator, "onLine", { value: false, configurable: true }); w.dispatchEvent(new w.Event("offline")); await tick();
+check("нет интернета: полоска «данные с телефона»", !!$(".netbar") && $(".netbar").textContent.includes("Нет интернета"));
+Object.defineProperty(globalThis.navigator, "onLine", { value: true, configurable: true }); w.dispatchEvent(new w.Event("online")); await tick();
+check("связь появилась: полоски нет", !$(".netbar"));
 check("нет ошибок выполнения", errors.length === 0, errors.map(String).join(" | "));
+if (process.env.PERF) {
+  // скорость на большом объёме: 6000 операций за два года
+  const cats = ["Продукты", "Транспорт", "Кафе и рестораны", "Связь и интернет", "Здоровье", "Одежда"];
+  const start = new Date(); start.setFullYear(start.getFullYear() - 1, 0, 1);
+  for (let i = 0; i < 6000; i++) {
+    const d = new Date(start.getTime() + Math.floor(i / 6000 * (Date.now() - start.getTime())));
+    store.set("users/U1/transactions/perf" + i, { type: i % 15 === 0 ? "income" : "expense", amount: 500 + (i * 37) % 20000, currency: "KZT", date: ymdL(d), category: i % 15 === 0 ? "Зарплата" : cats[i % cats.length], accountId: "hal", note: "MAGNUM " + i, ts: i, src: "statement", noBal: true });
+  }
+  notify(); await tick(500);
+  const timeIt = async (name, fn) => { const t0 = performance.now(); await fn(); console.log(`PERF ${name}: ${Math.round(performance.now() - t0)} мс`); };
+  for (const tb of ["Главная", "Доход/расходы", "План", "Отчёты", "Капитал", "Ещё"]) await timeIt(tb, async () => { await clickTab(tb); });
+  await clickTab("Отчёты");
+  for (const sg of $$(".seg")[0] ? [...$$(".seg")[0].querySelectorAll("button")].map((b) => b.textContent.trim()) : []) await timeIt("Отчёты › " + sg, async () => { await seg(sg); });
+  await clickTab("Доход/расходы");
+  const sIn = $$("input").find((x) => x.getAttribute("aria-label") === "Поиск операций");
+  await timeIt("поиск", async () => { sIn.value = "magnum 12"; sIn.dispatchEvent(new w.Event("input")); await tick(400); });
+}
 if (process.env.CRAWL) {
   const { crawl } = await import("./crawl.mjs");
   const r = await crawl({ w, store, errors, getDownloaded: () => downloaded, resetDownloaded: () => { downloaded = null; } });

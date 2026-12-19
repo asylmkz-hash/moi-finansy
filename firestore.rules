@@ -1,0 +1,60 @@
+// Правила доступа Firestore для «Мои финансы» — копия для справки.
+// Действуют правила, опубликованные в консоли Firebase (Firestore → Правила); меняются там.
+// Бот (Cloudflare/GitHub) работает через сервисный аккаунт и правилами не ограничивается.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    // Главный: документ admins/<uid> создаётся только вручную в консоли Firebase
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    // Обычный пользователь работает только после одобрения главным
+    function isActive() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      // Пользователь создаёт только свою карточку и только в статусе "ожидает"
+      allow create: if isOwner(uid)
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasOnly(['name', 'email', 'status', 'baseCurrency', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.email == request.auth.token.email;
+
+      // Сам пользователь меняет только имя и основную валюту; статус меняет только главный
+      allow update: if isAdmin()
+        || (isOwner(uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'baseCurrency']));
+
+      allow delete: if isAdmin();
+
+      // Все данные бюджета: счета, активы, обязательства, операции, планы
+      match /{section}/{docId} {
+        allow read, write: if (isOwner(uid) && isActive()) || isAdmin();
+      }
+    }
+
+    // Журнал действий главного: только добавление, без правки и удаления
+    match /audit/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.by == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

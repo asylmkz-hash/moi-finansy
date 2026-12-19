@@ -5,7 +5,8 @@
 
 ## Что где лежит
 - `index.html` — всё приложение (Firebase, данные хранятся в Firestore).
-- `manifest.webmanifest`, `sw.js`, `icon-*.png` — установка на телефон, ярлыки «Расход»/«Доход», «Поделиться» выпиской на Android.
+- `manifest.webmanifest`, `sw.js`, `icon-*.png` — установка на телефон, ярлыки «Расход»/«Доход», «Поделиться» выпиской на Android, запуск без интернета.
+- `firestore.rules` — копия правил доступа (действуют правила из консоли Firebase).
 - `rates.json` + `scripts/kase-rates.mjs` — курсы и цены KASE, обновляются по расписанию (workflow «Курсы KASE»).
 - `bot/core.mjs` — Telegram-бот: разбор «такси 2500» и голосовых, напоминания, отчёты.
 - `worker/` + `wrangler.toml` — бот на Cloudflare Workers (workflow «Бот на Cloudflare»): ответ сразу, голосовые, напоминания в 9:00.
@@ -27,5 +28,5 @@
 
 ## Проверки локально
 ```
-node scripts/build-rules.mjs && cd tests && npm ci && node run.mjs ../index.html && node parse-test.mjs && node tg-test.mjs
+node scripts/build-rules.mjs && cd tests && npm ci && CRAWL=1 node run.mjs ../index.html && node sw-test.mjs && node parse-test.mjs && node tg-test.mjs
 ```
