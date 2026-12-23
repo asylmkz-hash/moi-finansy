@@ -28,6 +28,8 @@ export async function crawl({ w, store, errors, getDownloaded, resetDownloaded }
     navBtn(tab).click(); await tick(40);
     if (segLabel) { const b = [...app.querySelectorAll(".seg")][0] && [...[...app.querySelectorAll(".seg")][0].querySelectorAll("button")].find((x) => x.textContent.trim() === segLabel); if (b) { b.click(); await tick(40); } }
   }
+  // служебные слова на экране (false, null, NaN) — ошибка
+  const junkText = () => { for (const root of [app, modal]) { const tw = doc.createTreeWalker(root, 4); let n; while ((n = tw.nextNode())) { const v = n.nodeValue.trim(); if (/^(false|true|null|undefined)$|\bNaN\b|\[object|undefined/.test(v)) return v.slice(0, 60); } } return ""; };
   const dead = [], crashed = [], seen = new Set();
   let clicks = 0;
   async function press(b) {
@@ -36,6 +38,7 @@ export async function crawl({ w, store, errors, getDownloaded, resetDownloaded }
     b.click(); clicks++;
     await tick(60);
     const after = snapshot();
+    const junk = junkText(); if (junk) errors.push(`на экране напечатано «${junk}»`);
     return { changed: before !== after, err: errors.length > e0 ? errors.slice(e0).map(String).join(" | ").slice(0, 200) : "" };
   }
   for (const tab of tabs) {

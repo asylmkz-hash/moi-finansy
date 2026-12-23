@@ -51,7 +51,7 @@ const F = {
   addDoc: async (c, d) => { const id = "id" + (++idc); store.set(c.path + "/" + id, d); notify(); return { id }; },
   deleteDoc: async (r) => { store.delete(r.path); notify(); },
   writeBatch: () => { const ops = []; return {
-    set: (r, d) => ops.push(() => store.set(r.path, d)),
+    set: (r, d, o) => ops.push(() => store.set(r.path, o && o.merge ? { ...(store.get(r.path) || {}), ...d } : d)),
     update: (r, d) => ops.push(() => applyPatch(r.path, d)),
     delete: (r) => ops.push(() => store.delete(r.path)),
     commit: async () => { ops.forEach((o) => o()); notify(); }
@@ -100,7 +100,7 @@ const check = (name, cond, extra) => { console.log((cond ? "OK   " : "FAIL ") + 
 
 await tick(150);
 check("главная без [object]/undefined", !/\[object|undefined/.test(text()));
-check("вкладки с иконками: Главная Расходы Отчёты Капитал Ещё", $$("nav button").map((b) => b.getAttribute("aria-label")).join(",") === "Главная,Доход/расходы,План,Отчёты,Капитал,Ещё" && $$("nav button .i").length === 6);
+check("вкладки с иконками: Главная Расходы Отчёты Капитал Ещё", $$("nav button").map((b) => b.getAttribute("aria-label")).join(",") === "Главная,Операции,План,Отчёты,Капитал,Ещё" && $$("nav button .i").length === 6);
 check("большие кнопки «Расход» и «Доход» на главной", !!btn("➖ Расход") && !!btn("➕ Доход"));
 
 // --- капитал ---
@@ -125,10 +125,10 @@ field("Название").value = "Ипотека"; field("Остаток дол
 check("долг показан", text().includes("Ипотека"));
 
 // --- расходы ---
-await clickTab("Доход/расходы");
+await clickTab("Операции");
 check("экран доходов/расходов без ошибок", text().includes("Доходы и расходы") && !/\[object|undefined/.test(text()), text().slice(0, 300));
 check("пустой список с подсказкой", text().includes("Здесь появятся ваши расходы"));
-btn("+ Расход / доход").click(); await tick();
+btn("+ Записать").click(); await tick();
 check("форма: Расход/Доход/Перевод", $$("#modal .seg button").map((b) => b.textContent).join(",") === "➖ Расход,➕ Доход,🔁 Перевод");
 check("категории плитками с иконками", $$("#modal .tile").length >= 8 && $$("#modal .tile")[0].textContent.includes("🛒"));
 await submit();
@@ -146,7 +146,7 @@ check("в списке: Продукты, Magnum, Сегодня", text().includ
 check("сегодня потрачено 5 000 ₸ (10 $ по KASE)", flat().includes("Сегодня5000₸"), flat().slice(0, 200));
 
 // доход без счёта
-btn("+ Расход / доход").click(); await tick();
+btn("+ Записать").click(); await tick();
 btn("➕ Доход", $("#modal")).click(); await tick();
 check("доход: счёт по умолчанию не выбран", $$("#modal .chip.on")[0].textContent === "Без счёта" || $$("#modal .chip.on")[0].textContent === "Сегодня");
 field("Сумма").value = "100000"; await tile("Зарплата"); await submit();
@@ -156,7 +156,7 @@ check("фильтр доходов показывает Зарплата", text(
 await seg("Все");
 
 // своя категория
-btn("+ Расход / доход").click(); await tick();
+btn("+ Записать").click(); await tick();
 check("новый расход: запомнился прошлый счёт Kaspi", ($$("#modal .chip.on").find((c) => c.textContent.startsWith("Kaspi")) || {}).textContent !== undefined);
 await chip("Без счёта");
 field("Сумма").value = "3000"; await tile("Своя");
@@ -164,7 +164,7 @@ $("#modal input[placeholder='Название категории']").value = "Б
 check("своя категория сохранена", text().includes("Бензин"));
 
 // перевод с конвертацией
-btn("+ Расход / доход").click(); await tick();
+btn("+ Записать").click(); await tick();
 btn("🔁 Перевод", $("#modal")).click(); await tick();
 field("Сумма").value = "100";
 const from = field("Откуда"), to = field("Куда");
@@ -252,7 +252,7 @@ check("накопления без ошибок", !/\[object|undefined|NaN/.test
 
 // --- главная и ещё ---
 await clickTab("Главная");
-check("главная: активы и долги тоже в долларах", $$(".hero .alt-s").length === 2 && $$(".hero .alt-s").every((e) => e.textContent.includes("$")), $$(".hero .alt-s").map((e) => e.textContent).join("|"));
+check("главная: активы и долги тоже в долларах", $$(".hero .eq small").length === 3 && $$(".hero .eq small").every((e) => e.textContent.includes("$")), $$(".hero .eq small").map((e) => e.textContent).join("|"));
 check("на главной карточка накоплений", text().includes("Накопления") && text().includes("Поездка"));
 check("на главной итоги месяца", text().includes("Сегодня потрачено") && flat().includes("Доходы100000₸"));
 await clickTab("Ещё");
@@ -295,7 +295,7 @@ check("код отключён", !localStorage.getItem("mf_pin_U1") && text().in
 
 // --- выписка из банка ---
 store.set("users/U1/accounts/hal", { name: "Halyk карта", type: "card", balance: 0, currency: "KZT" }); notify(); await tick(80);
-await clickTab("Доход/расходы");
+await clickTab("Операции");
 const pickFile = async (path, label = "📄 Загрузить выписку") => {
   btn(label).click(); await tick(5);
   const inp = $('input[type="file"]');
@@ -304,7 +304,7 @@ const pickFile = async (path, label = "📄 Загрузить выписку") 
   inp.dispatchEvent(new w.Event("change"));
   for (let i = 0; i < 60 && !$("#modal .imp-row") && !$("#modal .err"); i++) await tick(100);
 };
-check("кнопка «Загрузить выписку» в Доход/расходы", !!btn("📄 Загрузить выписку"));
+check("кнопка «Загрузить выписку» в Операции", !!btn("📄 Загрузить выписку"));
 await pickFile("samples/halyk.pdf");
 const M = () => $("#modal").textContent;
 check("выписка Halyk: найдено 5 операций", M().includes("Найдено: 5"), M().slice(0, 300));
@@ -344,7 +344,7 @@ check("без остатка в файле — пересчёт по опера�
 btn("Загрузить 3 операции", $("#modal")).click(); await tick(300);
 check("остаток пересчитан: 431 200 − 4 500 + 450 000 − 20 000", acc("Halyk карта").balance === 856700, acc("Halyk карта").balance);
 btn("Позже", $("#modal")).click(); await tick();
-check("карточка «без категории» в Доход/расходы", text().includes("1 операция без категории"), text().slice(0, 400));
+check("карточка «без категории» в Операции", text().includes("1 операция без категории"), text().slice(0, 400));
 const erlan = [...store.entries()].find(([, d]) => d.note === 'Перевод "Ерлан"');
 check("строка «❓ Без категории» в списке", text().includes("❓ Без категории"));
 // удаление операции из выписки с пересчётом (noBal=false) возвращает остаток
@@ -386,9 +386,9 @@ field("Название").value = "GDX на KASE"; field("Тикер").value = "
 check("GDX_KZ.KZ → KASE (KASE_GDX_KZ), даже при валюте $", store.has("tickers/KASE_GDX_KZ"), [...store.keys()].filter((k) => k.startsWith("tickers")).join(","));
 
 // --- исправления аудита ---
-await clickTab("Доход/расходы");
+await clickTab("Операции");
 const kaspiBefore = acc("Kaspi Gold").balance;
-btn("+ Расход / доход").click(); await tick();
+btn("+ Записать").click(); await tick();
 field("Сумма").value = "2 500,50"; await tile("Кафе и рестораны"); await chip("Kaspi"); await submit();
 const cafe = [...store.values()].find((d) => d.amount === 2500.5);
 check("сумма «2 500,50» понята как 2500.5", cafe && cafe.amount === 2500.5, cafe && cafe.amount);
@@ -397,7 +397,7 @@ btn("Отменить", $(".toast")).click(); await tick(150);
 check("«Отменить» удаляет операцию и возвращает остаток", ![...store.values()].some((d) => d.amount === 2500.5) && Math.abs(acc("Kaspi Gold").balance - kaspiBefore) < 1e-6, acc("Kaspi Gold").balance);
 // перевод в другую валюту без суммы зачисления — по курсу, а не «100 $ = 100 ₸»
 const cashBefore = acc("Наличные").balance;
-btn("+ Расход / доход").click(); await tick();
+btn("+ Записать").click(); await tick();
 btn("🔁 Перевод", $("#modal")).click(); await tick();
 field("Сумма").value = "10";
 const f2 = field("Откуда"), t2 = field("Куда");
@@ -416,7 +416,7 @@ store.set("users/U1/accounts/kgold", { name: "Kaspi Gold ₸", type: "card", bal
 store.set("users/U1/accounts/kdep", { name: "Kaspi Депозит", type: "deposit", balance: 1000000, currency: "KZT", rate: 14 });
 store.set("users/U1/liabilities/kred", { name: "Kaspi Red", balance: 200000, currency: "KZT", rate: 0 });
 notify(); await tick(80);
-await clickTab("Главная"); await clickTab("Доход/расходы");
+await clickTab("Главная"); await clickTab("Операции");
 await pickFile("samples/kaspi.pdf");
 const kSel = $$("#modal select")[0];
 check("счёт выписки Kaspi — карта, а не депозит", kSel.value !== "kdep", kSel.value);
@@ -451,7 +451,7 @@ check("пополнение увеличило Halyk: +50 000 − 3 000", acc("H
 const tp = [...store.values()].find((v) => v.type === "transfer" && v.note === "Пополнение счета" && v.toAccountId === "hal");
 check("пополнение сохранено как перевод на Halyk", tp && tp.accountId === null && !tp.noBalAcc, JSON.stringify(tp));
 $$("#modal button").find((b) => /^(Позже|Хорошо)$/.test(b.textContent)).click(); await tick();
-await clickTab("Главная"); await clickTab("Доход/расходы"); await seg("Все");
+await clickTab("Главная"); await clickTab("Операции"); await seg("Все");
 const txItems0 = () => $$(".card").filter((c) => c.querySelector(".day-head")).flatMap((c) => [...c.querySelectorAll(".item.tap")]);
 const tpRow = txItems0().find((x) => x.textContent.includes("Пополнение → Halyk карта"));
 check("в списке: «Пополнение → Halyk карта»", !!tpRow, txItems0().slice(0, 5).map((x) => x.textContent).join(" | "));
@@ -461,7 +461,7 @@ check("удаление пополнения вернуло остаток Halyk
 check("отмеченное вручную как доход не предлагается исправлять", !text().includes("записаны как доход"));
 // старое пополнение, загруженное раньше как доход, — исправление одной кнопкой
 store.set("users/U1/transactions/oldtop", { type: "income", src: "statement", note: "Пополнение с Kaspi Депозита", amount: 20000, currency: "KZT", accountId: "kgold", noBal: true, date: "2025-11-10", category: "", ts: 1 });
-notify(); await tick(80); await clickTab("Главная"); await clickTab("Доход/расходы");
+notify(); await tick(80); await clickTab("Главная"); await clickTab("Операции");
 check("карточка: пополнение записано как доход", text().includes("1 пополнение из выписок записаны как доход") && !!btn("Сделать переводами"), text().slice(0, 300));
 const kg0 = acc("Kaspi Gold ₸").balance, kd0 = acc("Kaspi Депозит").balance;
 btn("Сделать переводами").click(); await tick(300);
@@ -476,7 +476,7 @@ btn("Сделать текст обычным").click(); await tick();
 check("и выключается", !w.document.documentElement.classList.contains("big"));
 await clickTab("Главная");
 btn("?", $(".hero")).click(); await tick();
-check("подсказка «что такое капитал»", text().includes("минус все долги"));
+check("подсказка «что такое капитал»", text().includes("Деньги + имущество − долги"));
 
 // --- план доходов и расходов ---
 const zlib = await import("node:zlib");
@@ -571,11 +571,11 @@ check("возврат показан с плюсом", text().replace(/\s/g, "")
 check("по месяцам", text().includes("Оплачено по месяцам"));
 check("сделки показаны", text().includes("🏠 Сделки") && text().includes("ожидаемая прибыль") && text().includes("Прибыль за") && text().replace(/\s/g, "").includes("+3700000₸"), text().slice(0, 200));
 check("снимок хранит сделки", (store.get("users/U1/settings/remont").deals || []).length === 2);
-await clickTab("Доход/расходы");
+await clickTab("Операции");
 check("в общих расходах ремонта нет", !text().includes("Материалы №1"));
 await clickTab("Главная");
 check("на главной — карточка ремонта отдельно от бюджета", text().includes("Ремонт квартир") && text().includes("отдельно от бюджета"));
-$$(".card.tap").find((c) => c.textContent.includes("Ремонт квартир") && c.textContent.includes("отдельно от бюджета")).click(); await tick();
+$$(".item.tap").find((c) => c.textContent.includes("Ремонт квартир") && c.textContent.includes("отдельно от бюджета")).click(); await tick();
 check("с главной открывается раздел ремонта", text().includes("Только для наблюдения"));
 btn("‹ Назад").click(); await tick();
 // ремонт, попавший в общие расходы в прошлой версии, — убрать
@@ -584,7 +584,7 @@ const halyk1 = acc("Halyk карта").balance;
 store.set("users/U1/accounts/hal", { ...store.get("users/U1/accounts/hal"), balance: halyk1 - 70000 });
 store.set("users/U1/assets/flat171", { ...store.get("users/U1/assets/flat171"), value: 30070000 }); notify(); await tick(120);
 await clickTab("Главная");
-$$(".card.tap").find((c) => c.textContent.includes("Ремонт квартир") && c.textContent.includes("отдельно от бюджета")).click(); await tick();
+$$(".item.tap").find((c) => c.textContent.includes("Ремонт квартир") && c.textContent.includes("отдельно от бюджета")).click(); await tick();
 check("предупреждение о смешанных расходах", text().includes("попали в общие"), text().slice(0, 400));
 btn("Убрать из общих расходов").click(); await tick(); btn("Точно убрать? Нажмите ещё раз").click(); await tick(300);
 check("смешанный расход убран, остатки и квартира вернулись", !store.get("users/U1/transactions/rm1") && acc("Halyk карта").balance === halyk1 && store.get("users/U1/assets/flat171").value === 30000000, `${acc("Halyk карта").balance - halyk1} ${store.get("users/U1/assets/flat171").value}`);
@@ -619,8 +619,8 @@ field("Сумма").value = "250000"; await tile("Аренда"); await submit()
 const rentTx = [...store.values()].find((d) => d.type === "income" && d.amount === 250000 && d.category === "Аренда");
 check("доход привязан к активу", rentTx && rentTx.forAsset === "assets:ar1", JSON.stringify(rentTx));
 // привязка в обычной форме расхода
-await clickTab("Доход/расходы");
-btn("+ Расход / доход").click(); await tick();
+await clickTab("Операции");
+btn("+ Записать").click(); await tick();
 field("Сумма").value = "30000"; await tile("Налоги и сборы");
 check("для налогов предложен выбор актива", M().includes("Расход на содержание какого актива?"));
 await chip("Машина"); await submit();
@@ -659,7 +659,7 @@ check("на главной — карточка «Отдача капитала�
 
 // --- регулярные платежи ---
 const dayNow = new Date().getDate();
-await clickTab("Доход/расходы");
+await clickTab("Операции");
 const txItems = () => $$(".card").filter((c) => c.querySelector(".day-head")).flatMap((c) => [...c.querySelectorAll(".item.tap")]);
 const recCard = () => $$(".card").find((c) => c.querySelector("h2") && c.querySelector("h2").textContent.includes("Регулярные платежи"));
 check("карточка «Регулярные платежи»", !!recCard());
@@ -677,7 +677,7 @@ const recDoc = [...store.entries()].find(([k, v]) => k.startsWith("users/U1/recu
 check("регулярный платёж сохранён", recDoc && recDoc[1].auto === true && recDoc[1].day === dayNow && recDoc[1].amount === 9000, JSON.stringify(recDoc));
 const recTxs = () => [...store.entries()].filter(([k, v]) => k.startsWith("users/U1/transactions/") && v.recId === recDoc[0].split("/").pop());
 check("платёж за этот месяц записан сам", recTxs().length === 1 && acc("Halyk карта").balance === hal0 - 9000, `${recTxs().length} ${acc("Halyk карта").balance - hal0}`);
-await clickTab("Главная"); await clickTab("Доход/расходы"); await tick(200);
+await clickTab("Главная"); await clickTab("Операции"); await tick(200);
 check("повторно не записывается", recTxs().length === 1);
 // удалили запись — сама больше не создаётся
 const rtId = recTxs()[0][0].split("/").pop();
@@ -730,7 +730,7 @@ await submit(); await tick(200);
 const payTx = [...store.values()].find((v) => v.liabId === "ln1");
 check("платёж: проценты 24 000, долг −36 000", payTx && payTx.interest === 24000 && payTx.principal === 36000 && store.get("users/U1/liabilities/ln1").balance === 1164000 && acc("Halyk карта").balance === hal2 - 60000,
   `${JSON.stringify(payTx)} ${store.get("users/U1/liabilities/ln1").balance}`);
-await clickTab("Доход/расходы");
+await clickTab("Операции");
 txItems().find((x) => x.textContent.includes("Платёж: Кредит Халык")).click(); await tick();
 check("у платежа по долгу нет кнопки «Разделить»", !btn("✂️ Разделить на части", $("#modal")));
 field("Сумма").value = "70000"; await submit(); await tick(200);
@@ -784,7 +784,7 @@ await openLoan();
 check("у погашенного долга нет досрочного погашения", !M().includes("Досрочное погашение") && M().includes("Долг погашен"));
 
 // --- поиск, фильтры, разделение ---
-await clickTab("Доход/расходы"); await seg("Все");
+await clickTab("Операции"); await seg("Все");
 const srch = $$("input").find((i) => i.getAttribute("aria-label") === "Поиск операций");
 srch.value = "аренд"; srch.dispatchEvent(new w.Event("input")); await tick();
 check("поиск по категории", text().includes("Найдено:") && txItems().every((x) => /Аренд/i.test(x.textContent)) && txItems().length >= 1, text().slice(0, 200));
@@ -901,6 +901,32 @@ const recBtns = $$(".card").filter((c) => /Что сделать|Выводы/.t
 check("у советов есть кнопки действий", recBtns.length > 0, $$(".card").map((c) => c.textContent.slice(0, 40)).join(" | "));
 if (recBtns.length) { recBtns[0].click(); await tick(80); check("кнопка совета открывает действие", !!$("#modal .sheet") || text().includes("Отдача")); }
 
+// --- дашборд ---
+{
+  await clickTab("Главная");
+  const num = (e) => Number(e.textContent.replace(/[^\d−-]/g, "").replace("−", "-"));
+  const [mo, pr, de] = $$(".hero .eq b").map(num), net = num($(".hero .big"));
+  check("дашборд: деньги + имущество − долги = капитал", Math.abs(mo + pr - de - net) <= 2, `${mo} ${pr} ${de} ${net}`);
+  store.set("users/U1/assets/rcv", { name: "Долг Ерлана", category: "receivable", debtor: "Ерлан", value: 600000, currency: "KZT", dueDate: "2020-01-01" });
+  notify(); await tick(80);
+  const att = () => $(".card.att");
+  check("внимание: просроченный долг вам — в списке", att() && att().textContent.includes("Ерлан: вернуть вам") && att().textContent.includes("срок прошёл"), att() && att().textContent);
+  store.delete("users/U1/assets/rcv"); notify(); await tick(80);
+  const mc = $$(".card").find((c) => c.textContent.includes("Сегодня потрачено"));
+  const mid = ymdL(new Date()).slice(0, 7), oldPlan = store.get("users/U1/plans/" + mid);
+  store.set("users/U1/plans/" + mid, { ...(oldPlan || {}), status: "approved", currency: "KZT", income: {}, expense: { "Продукты": 1e9 } }); notify(); await tick(80);
+  const perDay = (x) => (x.replace(/\s/g, "").match(/(\d+)₸вдень/) || [])[1];
+  const a1 = perDay($$(".card").find((c) => c.textContent.includes("Сегодня потрачено")).textContent); await clickTab("Операции");
+  const a2 = perDay($$(".card").find((c) => c.textContent.includes("План расходов")).textContent);
+  check("«можно в день» одинаково на главной и в операциях", !!mc && a1 && a1 === a2, `${a1} / ${a2}`);
+  if (oldPlan) store.set("users/U1/plans/" + mid, oldPlan); else store.delete("users/U1/plans/" + mid);
+  notify(); await tick(80);
+  await clickTab("Главная");
+  const row = $$(".card").find((c) => c.textContent.includes("Деньги на счетах")).querySelector(".line.tap"); row.click(); await tick();
+  check("нажатие на счёт открывает его операции", text().includes("Доходы и расходы") && text().includes("Найдено:"));
+  const sel = $$("select").find((x) => x.getAttribute("aria-label") === "Счёт"); sel.value = ""; sel.dispatchEvent(new w.Event("change")); await tick();
+}
+
 // нет интернета — полоска сверху, появилась связь — исчезает
 check("при связи полоски нет", !$(".netbar"));
 Object.defineProperty(globalThis.navigator, "onLine", { value: false, configurable: true }); w.dispatchEvent(new w.Event("offline")); await tick();
@@ -918,10 +944,10 @@ if (process.env.PERF) {
   }
   notify(); await tick(500);
   const timeIt = async (name, fn) => { const t0 = performance.now(); await fn(); console.log(`PERF ${name}: ${Math.round(performance.now() - t0)} мс`); };
-  for (const tb of ["Главная", "Доход/расходы", "План", "Отчёты", "Капитал", "Ещё"]) await timeIt(tb, async () => { await clickTab(tb); });
+  for (const tb of ["Главная", "Операции", "План", "Отчёты", "Капитал", "Ещё"]) await timeIt(tb, async () => { await clickTab(tb); });
   await clickTab("Отчёты");
   for (const sg of $$(".seg")[0] ? [...$$(".seg")[0].querySelectorAll("button")].map((b) => b.textContent.trim()) : []) await timeIt("Отчёты › " + sg, async () => { await seg(sg); });
-  await clickTab("Доход/расходы");
+  await clickTab("Операции");
   const sIn = $$("input").find((x) => x.getAttribute("aria-label") === "Поиск операций");
   await timeIt("поиск", async () => { sIn.value = "magnum 12"; sIn.dispatchEvent(new w.Event("input")); await tick(400); });
 }
