@@ -22,11 +22,14 @@ let version = 1;
 const handlers = {};
 const self = { addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting: () => {}, clients: { claim: async () => {} }, registration: { scope: SCOPE }, location: new URL(SCOPE + "sw.js") };
 vm.runInNewContext(src, { self, caches, fetch: fetchMock, Request, Response, URL, setTimeout, Promise, console, encodeURIComponent });
+let lastJobs = null; // фоновые дела обработчика (waitUntil)
 async function go(url, { mode = "cors", method = "GET", body } = {}) {
   let p = null;
   const req = new Request(url, { method, body, ...(mode === "navigate" ? {} : { mode }) });
   Object.defineProperty(req, "mode", { value: mode });
-  handlers.fetch({ request: req, respondWith: (x) => { p = Promise.resolve(x); } });
+  const jobs = [];
+  handlers.fetch({ request: req, respondWith: (x) => { p = Promise.resolve(x); }, waitUntil: (x) => { jobs.push(x); } });
+  lastJobs = Promise.allSettled(jobs);
   if (!p) return null; // не перехвачено — браузер сам
   try { const r = await p; return r; } catch (e) { return "ERR"; }
 }
@@ -71,10 +74,15 @@ r = await go(XLS); ok("без сети: Excel-модуль из кэша", (awai
 version = 2;
 r = await go(SCOPE + "manifest.webmanifest"); ok("без сети и без копии — обычная ошибка", r === "ERR");
 // медленная сеть: через 4 секунды копия
-net = "slow";
+net = "slow"; const vOld = version; version = 4;
 const t0 = Date.now();
-r = await go(SCOPE, { mode: "navigate" }); ok("медленная сеть: копия через ~4 с", (await text(r)).includes("v2") && Date.now() - t0 < 5500, Date.now() - t0);
-net = "on";
+r = await go(SCOPE, { mode: "navigate" }); ok("медленная сеть: копия через ~4 с", (await text(r)).includes("v" + vOld) && Date.now() - t0 < 5500, Date.now() - t0);
+await lastJobs; b = await text(await caches.match(SCOPE));
+ok("медленная сеть: свежая версия докачалась в фоне — откроется в следующий раз", b.includes("v4"), b);
+// медленная установка не держит приложение: модули докачаются при следующем открытии
+stores.clear(); const t1 = Date.now(); await install(); ok("установка на медленной сети — не дольше 8 с", Date.now() - t1 < 8600, Date.now() - t1);
+net = "on"; await new Promise((f) => setTimeout(f, 5000)); stores.clear();
+await go(SCOPE, { mode: "navigate" }); await lastJobs; ok("открыли приложение — недостающие модули сохранены", !!(await caches.match(PDF)) && !!(await caches.match(PDF.replace("pdf.min", "pdf.worker.min"))));
 // «Поделиться» выпиской
 const fd = new FormData(); fd.append("files", new File(["%PDF"], "vypiska.pdf", { type: "application/pdf" }));
 r = await go(SCOPE + "share-target", { method: "POST", body: fd });

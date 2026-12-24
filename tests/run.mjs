@@ -74,18 +74,23 @@ store.set("admins/U1", { role: "owner" });
 const oldYear = new Date().getFullYear() - 3;
 store.set("users/U1/transactions/old1", { type: "expense", amount: 7777, currency: "KZT", category: "Подарки", date: `${oldYear}-03-10`, note: "старая" });
 
-const code = script.replace("import(new URL(base", "globalThis.__import(new URL(base").replace("const LIB_WAIT = 40000", "const LIB_WAIT = 1500").replace("const libs = {}", "const libs = globalThis.__libs = {}").replace(/await Promise\.all\(\[\s*import\(CDN \+ "firebase-app\.js"\), import\(CDN \+ "firebase-auth\.js"\), import\(CDN \+ "firebase-firestore\.js"\)\s*\]\)/, "[{ initializeApp: () => ({}) }, globalThis.__A, globalThis.__F]");
+const code = script.replace("await import(src).catch(() => import(urls[i]))", "await globalThis.__import(urls[i])").replace("const LIB_STALL = 25000", "const LIB_STALL = 600").replace("const libs = {}", "const libs = globalThis.__libs = {}").replace(/await Promise\.all\(\[\s*import\(CDN \+ "firebase-app\.js"\), import\(CDN \+ "firebase-auth\.js"\), import\(CDN \+ "firebase-firestore\.js"\)\s*\]\)/, "[{ initializeApp: () => ({}) }, globalThis.__A, globalThis.__F]");
 globalThis.__A = A; globalThis.__F = F;
-// модули чтения PDF и Excel — те самые файлы из lib/; libNet решает, что «ответит сеть»: ok, fail или hang
+// модули чтения PDF и Excel — те самые файлы из lib/; libNet решает, что «ответит сеть»: ok, fail (нет связи), 503 или stall (данные перестали идти)
 const libLog = [], libFile = (u) => u.match(/\/lib\/[^?]+/) ? ".." + u.match(/\/lib\/[^?]+/)[0] : u.includes("/pdfjs-dist@4.4.168/") ? "../lib/pdfjs-4.4.168/" + u.match(/[^/?]+\.mjs/)[0] : "../lib/xlsx-0.18.5/xlsx.mjs";
 let libNet = () => "ok";
-globalThis.__import = async (u) => {
+const fetch0 = globalThis.fetch;
+globalThis.fetch = async (u, o = {}) => {
+  u = String(u);
+  if (!/\.mjs(\?|$)/.test(u)) return fetch0(u, o);
   libLog.push(u);
-  const r = libNet(u);
-  if (r === "hang") return new Promise(() => {});
-  if (r === "fail") throw new TypeError("Importing a module script failed.");
-  return import(new URL(libFile(u), import.meta.url));
+  const r = libNet(u), body = fs.readFileSync(new URL(libFile(u), import.meta.url));
+  if (r === "fail") throw new TypeError("Load failed");
+  if (r === 503) return new Response("", { status: 503 });
+  if (r === "stall") return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(body.subarray(0, 5000))); o.signal.addEventListener("abort", () => c.error(new Error("прервано"))); } }));
+  return new Response(body);
 };
+globalThis.__import = (u) => import(new URL(libFile(u), import.meta.url));
 const errors = [];
 process.on("unhandledRejection", (e) => errors.push(e));
 w.addEventListener("error", (e) => errors.push(e.error || e.message));
@@ -327,11 +332,11 @@ btn("Повторить", $("#modal")).click();
 for (let i = 0; i < 60 && !$("#modal .imp-row") && !$("#modal .err"); i++) await tick(100);
 check("«Повторить» читает тот же файл", M().includes("Найдено: 5"), M().slice(0, 300));
 $("#modal .x").click(); await tick();
-delete globalThis.__libs.pdf; libNet = (u) => u.includes("/lib/") ? "fail" : "ok";
+delete globalThis.__libs.pdf; libNet = (u) => u.includes("/lib/") ? 503 : "ok";
 await pickFile("samples/halyk.pdf");
 check("своя копия недоступна — читаем с запасного адреса", M().includes("Найдено: 5"), M().slice(0, 300));
 $("#modal .x").click(); await tick();
-delete globalThis.__libs.pdf; let hangs = 0; libNet = (u) => u.includes("worker") && hangs++ === 0 ? "hang" : "ok";
+delete globalThis.__libs.pdf; let hangs = 0; libNet = (u) => u.includes("worker") && hangs++ === 0 ? "stall" : "ok";
 await pickFile("samples/halyk.pdf");
 check("загрузка зависла — пробуем снова, а не ждём вечно", M().includes("Найдено: 5") && hangs === 2, `${hangs} ${M().slice(0, 200)}`);
 $("#modal .x").click(); await tick();

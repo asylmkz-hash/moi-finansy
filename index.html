@@ -557,29 +557,48 @@ async function loadAllRates(force) {
 
 // ---------- импорт банковской выписки: разбор прямо на телефоне, файл никуда не отправляется ----------
 // Модули чтения PDF и Excel лежат рядом с приложением (lib/) и хранятся на телефоне (sw.js); jsdelivr — запасной адрес.
-// Safari помнит неудачную загрузку модуля до перезапуска приложения, поэтому каждая следующая попытка идёт по новому адресу (?r=…).
+// Скачиваем сами и подключаем из памяти: видно, сколько загружено, и медленную связь отличаем от зависшей. К тому же
+// Safari помнит неудачный import() до перезапуска приложения, а здесь каждая попытка — новая (повтор — по адресу «?r=…»).
 const LIBS = {
-  pdf: { own: "lib/pdfjs-4.4.168/", cdn: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/legacy/build/", files: ["pdf.min.mjs", "pdf.worker.min.mjs"] },
-  xlsx: { own: "lib/xlsx-0.18.5/", cdn: "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/", files: ["xlsx.mjs"] }
+  pdf: { own: "lib/pdfjs-4.4.168/", cdn: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/legacy/build/", files: ["pdf.min.mjs", "pdf.worker.min.mjs"], size: 1773020 },
+  xlsx: { own: "lib/xlsx-0.18.5/", cdn: "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/", files: ["xlsx.mjs"], size: 896114 }
 };
-const LIB_WAIT = 40000; // зависшую загрузку дольше не ждём
+const LIB_STALL = 25000; // столько ждём, если данные не идут совсем
 const libs = {}, libTries = {};
 const failAs = (name, e) => Object.assign(new Error((e && e.message) || name), { name });
-async function loadLib(name) {
+async function fetchLib(urls, size, onPct) {
+  const ac = new AbortController();
+  let timer, got = 0;
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), LIB_STALL); };
+  wait();
+  try {
+    const srcs = await Promise.all(urls.map(async (url) => {
+      const res = await fetch(url, { signal: ac.signal });
+      if (!res.ok) throw new Error("ответ сервера " + res.status);
+      const rd = res.body.getReader(), parts = [];
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        parts.push(value); got += value.length; wait();
+        if (onPct) onPct(Math.min(99, Math.round(got / size * 100)));
+      }
+      return URL.createObjectURL(new Blob(parts, { type: "text/javascript" }));
+    }));
+    clearTimeout(timer);
+    // PDF-модулю нужны обе части в самой странице: отдельный поток в Safari может зависнуть молча
+    const mods = [];
+    for (const [i, src] of srcs.entries()) { mods.push(await import(src).catch(() => import(urls[i]))); URL.revokeObjectURL(src); }
+    return mods[0];
+  } catch (e) { clearTimeout(timer); ac.abort(); throw e; }
+}
+async function loadLib(name, onPct) {
   if (libs[name]) return libs[name];
-  const { own, cdn, files } = LIBS[name];
+  const { own, cdn, files, size } = LIBS[name];
   let err = null;
   for (const base of [own, own, cdn]) {
     if (err) await new Promise((r) => setTimeout(r, 700));
     const n = libTries[name] = (libTries[name] || 0) + 1, q = n > 1 ? "?r=" + Date.now().toString(36) + n : "";
-    let timer;
-    try {
-      // обе части PDF-модуля загружаем сами: тогда он работает без отдельного потока, который в Safari может зависнуть молча
-      const mods = await Promise.race([
-        Promise.all(files.map((f) => import(new URL(base + f + q, document.baseURI).href))),
-        new Promise((_, no) => { timer = setTimeout(no, LIB_WAIT, new Error("нет ответа")); })]);
-      return (libs[name] = mods[0]);
-    } catch (e) { err = e || new Error("ошибка загрузки"); } finally { clearTimeout(timer); }
+    try { return (libs[name] = await fetchLib(files.map((f) => new URL(base + f + q, document.baseURI).href), size, onPct)); } catch (e) { err = e; }
   }
   throw failAs("LibError", err);
 }
@@ -913,13 +932,13 @@ function guessPeer(desc, accounts, selfId) {
   }
   return null;
 }
-async function fileRows(file, askPassword, onPage) {
+async function fileRows(file, askPassword, onPage, onLib) {
   const name = (file.name || "").toLowerCase();
   const buf = await file.arrayBuffer().catch((e) => { throw failAs("FileError", e); });
   // вид файла — и по содержимому: имя после пересылки бывает без «.pdf»
   const head = new TextDecoder("latin1").decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
   if (name.endsWith(".pdf") || file.type === "application/pdf" || head.includes("%PDF-")) {
-    const pdfjs = await loadLib("pdf");
+    const pdfjs = await loadLib("pdf", onLib);
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false });
     let noPass = false;
     task.onPassword = (cb, reason) => { const p = askPassword(reason === 2); if (p == null) { noPass = true; task.destroy(); } else cb(p); };
@@ -936,7 +955,7 @@ async function fileRows(file, askPassword, onPage) {
     return rows;
   }
   if (/\.(xlsx|xls|xlsm|ods)$/.test(name) || /^(PK\x03\x04|\xD0\xCF\x11\xE0)/.test(head)) {
-    const X = await loadLib("xlsx");
+    const X = await loadLib("xlsx", onLib);
     const wb = X.read(new Uint8Array(buf), { type: "array", cellDates: true });
     const out = [];
     for (const sn of wb.SheetNames) out.push(...X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: "" }));
@@ -3689,13 +3708,15 @@ async function start() {
     document.body.style.overflow = "hidden";
     const step = h("b", {}, "Читаю выписку…");
     setKids(sheet, sheetHead("Выписка"), h("p", { class: "muted" }, step, " Файл обрабатывается прямо на телефоне и никуда не отправляется."));
-    const slow = setTimeout(() => { step.textContent = "Загружаю модуль чтения…"; }, 3000);
+    // модуль чтения обычно уже на телефоне; если качается — показываем ход
+    const t0 = Date.now(), slow = setTimeout(() => { step.textContent = "Загружаю модуль чтения…"; }, 2000);
+    const onLib = (p) => { if (Date.now() - t0 > 2000) step.textContent = `Загружаю модуль чтения (нужно один раз): ${p}%…`; };
     const onPage = (p, n) => { clearTimeout(slow); step.textContent = n > 1 ? `Читаю выписку: страница ${p} из ${n}…` : "Читаю выписку…"; };
     const all = [], errs = [];
     let endBal = null, text = "", currency = null, again = false;
     for (const f of files) {
       try {
-        const rows = await fileRows(f, (wrong) => window.prompt(wrong ? "Пароль не подошёл. Введите пароль от PDF ещё раз:" : "Файл защищён паролем. Введите пароль от PDF:"), onPage);
+        const rows = await fileRows(f, (wrong) => window.prompt(wrong ? "Пароль не подошёл. Введите пароль от PDF ещё раз:" : "Файл защищён паролем. Введите пароль от PDF:"), onPage, onLib);
         const r = parseStatement(rows);
         all.push(...r.txs.map((t) => ({ ...t, file: f.name })));
         if (r.endBal != null) endBal = r.endBal;

@@ -16,7 +16,8 @@ async function saveLibs() {
     if (!(await c.match(url))) { const res = await fetch(url); if (res.ok) await c.put(url, res); }
   }
 }
-self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(saveLibs().catch(() => {})); });
+const LIB_FIRST = 8000; // на медленной связи установку не держим: модули докачаются при следующем открытии приложения
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(Promise.race([saveLibs().catch(() => {}), new Promise((r) => setTimeout(r, LIB_FIRST))])); });
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== APP && k !== SHARE) await caches.delete(k);
   await self.clients.claim();
@@ -30,10 +31,11 @@ const isOwnLib = (u) => inScope(u) && /\/lib\/.+\.mjs$/.test(u.pathname);
 async function put(req, res) {
   try { if (res && res.ok) { const c = await caches.open(APP); await c.put(req, res); } } catch (e) { /* место в кэше закончилось — не страшно */ }
 }
-// сеть первой; нет сети или долго — сохранённая копия
-async function networkFirst(req, isPage) {
-  const net = fetch(req).then((res) => { put(isPage ? new Request(new URL("./", self.registration.scope).href) : req, res.clone()); return res; });
-  net.catch(() => {});
+// сеть первой; нет сети или долго — сохранённая копия (свежая при этом докачивается и откроется в следующий раз)
+async function networkFirst(e, req, isPage) {
+  let saved;
+  const net = fetch(req).then((res) => { saved = put(isPage ? new Request(new URL("./", self.registration.scope).href) : req, res.clone()); return res; });
+  e.waitUntil(net.then(() => saved, () => {}));
   const timeout = new Promise((resolve) => setTimeout(resolve, NET_WAIT, null));
   try {
     const first = await Promise.race([net, timeout]);
@@ -51,14 +53,14 @@ async function cacheFirst(req) {
   return res;
 }
 // свои модули: из кэша; «?r=…» — повтор после сбоя: берём из сети заново и обновляем копию
-async function ownLib(u) {
+async function ownLib(e, u) {
   const key = u.origin + u.pathname;
   const hit = await caches.match(key);
   if (hit && !u.search) return hit;
   try {
     const res = await fetch(key, { cache: u.search ? "reload" : "default" });
-    if (res.ok || !hit) { put(key, res.clone()); return res; }
-  } catch (e) { if (!hit) throw e; }
+    if (res.ok || !hit) { e.waitUntil(put(key, res.clone())); return res; }
+  } catch (err) { if (!hit) throw err; }
   return hit;
 }
 
@@ -67,10 +69,10 @@ self.addEventListener("fetch", (e) => {
   const u = new URL(req.url);
   if (req.method === "POST" && u.pathname.endsWith("/share-target")) return e.respondWith(shareTarget(e));
   if (req.method !== "GET") return;
-  if (req.mode === "navigate" && inScope(u)) return e.respondWith(networkFirst(req, true));
-  if (isAppFile(u)) return e.respondWith(networkFirst(req, false));
+  if (req.mode === "navigate" && inScope(u)) { e.waitUntil(saveLibs().catch(() => {})); return e.respondWith(networkFirst(e, req, true)); }
+  if (isAppFile(u)) return e.respondWith(networkFirst(e, req, false));
   if (isLib(u)) return e.respondWith(cacheFirst(req));
-  if (isOwnLib(u)) return e.respondWith(ownLib(u));
+  if (isOwnLib(u)) return e.respondWith(ownLib(e, u));
 });
 
 async function shareTarget(e) {
