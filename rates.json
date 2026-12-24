@@ -1,7 +1,7 @@
 {
   "source": "KASE",
   "note": "Средневзвешенные курсы биржевых торгов KASE; цены бумаг — KASE и Yahoo Finance",
-  "updated": "2026-12-23T19:53:46.281Z",
+  "updated": "2026-12-24T10:10:43.333Z",
   "kzt": {
     "USD": {
       "rate": 461.54,
@@ -36,107 +36,107 @@
   },
   "prices": {
     "KASE:KSPI": {
-      "price": 40898,
+      "price": 41086.88,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:HSBK": {
-      "price": 388,
+      "price": 388.36,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KCEL": {
-      "price": 3221.01,
+      "price": 3220,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KZTO": {
-      "price": 1392.5,
+      "price": 1398.9,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KEGC": {
-      "price": 1539,
+      "price": 1541.49,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KZAP": {
-      "price": 25755,
+      "price": 25880,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KMGZ": {
-      "price": 35903.62,
+      "price": 35924.99,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:CCBN": {
-      "price": 5750.01,
+      "price": 5783.9,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:AIRA": {
-      "price": 706,
+      "price": 709.45,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KZTK": {
-      "price": 45800,
+      "price": 45981.06,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:KZTKp": {
       "price": 25870,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:BAST": {
-      "price": 3184,
+      "price": 3183.42,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:RAHT": {
-      "price": 17000,
+      "price": 17164,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:BSUL": {
       "price": 441.52,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "KASE:MMGZp": {
-      "price": 6100.01,
+      "price": 6102,
       "currency": "KZT",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "YAHOO:AAPL": {
-      "price": 342.52,
+      "price": 342.43,
       "currency": "USD",
       "date": "2026-12-23"
     },
     "KASE:GDX_KZ": {
-      "price": 76.5,
+      "price": 78.46,
       "currency": "USD",
-      "date": "2026-12-23"
+      "date": "2026-12-24"
     },
     "YAHOO:IBIT": {
-      "price": 26.65,
+      "price": 26.67,
       "currency": "USD",
       "date": "2026-12-23"
     },
     "YAHOO:SLV": {
-      "price": 37.622,
+      "price": 37.86,
       "currency": "USD",
       "date": "2026-12-23"
     },
     "YAHOO:SPUS": {
-      "price": 54.757,
+      "price": 54.95,
       "currency": "USD",
       "date": "2026-12-23"
     },
     "YAHOO:URA": {
-      "price": 30.615,
+      "price": 30.53,
       "currency": "USD",
       "date": "2026-12-23"
     }
