@@ -1,12 +1,22 @@
 // «Мои финансы»: служебный обработчик.
 //  • «Поделиться» выпиской (Android) — файлы кладём в кэш и открываем приложение;
 //  • запуск без интернета: файлы приложения берём из сети (всегда свежие), а если сети нет — из сохранённой копии;
-//    библиотеки Firebase (адрес с номером версии) — из кэша. Данные и вход (Firestore, Google) не трогаем.
+//    библиотеки Firebase (адрес с номером версии) — из кэша. Данные и вход (Firestore, Google) не трогаем;
+//  • модули чтения выписок (lib/) сохраняем сразу — PDF читается без интернета.
 const APP = "mf-app-v1";
 const SHARE = "mf-share";
 const NET_WAIT = 4000; // столько ждём сеть, потом открываем сохранённую копию
 
-self.addEventListener("install", () => self.skipWaiting());
+const LIB_FILES = ["lib/pdfjs-4.4.168/pdf.min.mjs", "lib/pdfjs-4.4.168/pdf.worker.min.mjs"];
+
+async function saveLibs() {
+  const c = await caches.open(APP);
+  for (const f of LIB_FILES) {
+    const url = new URL(f, self.registration.scope).href;
+    if (!(await c.match(url))) { const res = await fetch(url); if (res.ok) await c.put(url, res); }
+  }
+}
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(saveLibs().catch(() => {})); });
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== APP && k !== SHARE) await caches.delete(k);
   await self.clients.claim();
@@ -15,6 +25,7 @@ self.addEventListener("activate", (e) => e.waitUntil((async () => {
 const inScope = (u) => u.href.startsWith(self.registration.scope);
 const isAppFile = (u) => inScope(u) && /\/(index\.html|config\.js|rates\.json|manifest\.webmanifest|icon-\d+\.png)?$/.test(u.pathname);
 const isLib = (u) => u.origin === "https://www.gstatic.com" && u.pathname.startsWith("/firebasejs/");
+const isOwnLib = (u) => inScope(u) && /\/lib\/.+\.mjs$/.test(u.pathname);
 
 async function put(req, res) {
   try { if (res && res.ok) { const c = await caches.open(APP); await c.put(req, res); } } catch (e) { /* место в кэше закончилось — не страшно */ }
@@ -39,6 +50,17 @@ async function cacheFirst(req) {
   put(req, res.clone());
   return res;
 }
+// свои модули: из кэша; «?r=…» — повтор после сбоя: берём из сети заново и обновляем копию
+async function ownLib(u) {
+  const key = u.origin + u.pathname;
+  const hit = await caches.match(key);
+  if (hit && !u.search) return hit;
+  try {
+    const res = await fetch(key, { cache: u.search ? "reload" : "default" });
+    if (res.ok || !hit) { put(key, res.clone()); return res; }
+  } catch (e) { if (!hit) throw e; }
+  return hit;
+}
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -48,6 +70,7 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate" && inScope(u)) return e.respondWith(networkFirst(req, true));
   if (isAppFile(u)) return e.respondWith(networkFirst(req, false));
   if (isLib(u)) return e.respondWith(cacheFirst(req));
+  if (isOwnLib(u)) return e.respondWith(ownLib(u));
 });
 
 async function shareTarget(e) {

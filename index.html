@@ -556,13 +556,38 @@ async function loadAllRates(force) {
 }
 
 // ---------- импорт банковской выписки: разбор прямо на телефоне, файл никуда не отправляется ----------
-const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/legacy/build/";
-const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/xlsx.mjs";
+// Модули чтения PDF и Excel лежат рядом с приложением (lib/) и хранятся на телефоне (sw.js); jsdelivr — запасной адрес.
+// Safari помнит неудачную загрузку модуля до перезапуска приложения, поэтому каждая следующая попытка идёт по новому адресу (?r=…).
+const LIBS = {
+  pdf: { own: "lib/pdfjs-4.4.168/", cdn: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/legacy/build/", files: ["pdf.min.mjs", "pdf.worker.min.mjs"] },
+  xlsx: { own: "lib/xlsx-0.18.5/", cdn: "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/", files: ["xlsx.mjs"] }
+};
+const LIB_WAIT = 40000; // зависшую загрузку дольше не ждём
+const libs = {}, libTries = {};
+const failAs = (name, e) => Object.assign(new Error((e && e.message) || name), { name });
+async function loadLib(name) {
+  if (libs[name]) return libs[name];
+  const { own, cdn, files } = LIBS[name];
+  let err = null;
+  for (const base of [own, own, cdn]) {
+    if (err) await new Promise((r) => setTimeout(r, 700));
+    const n = libTries[name] = (libTries[name] || 0) + 1, q = n > 1 ? "?r=" + Date.now().toString(36) + n : "";
+    let timer;
+    try {
+      // обе части PDF-модуля загружаем сами: тогда он работает без отдельного потока, который в Safari может зависнуть молча
+      const mods = await Promise.race([
+        Promise.all(files.map((f) => import(new URL(base + f + q, document.baseURI).href))),
+        new Promise((_, no) => { timer = setTimeout(no, LIB_WAIT, new Error("нет ответа")); })]);
+      return (libs[name] = mods[0]);
+    } catch (e) { err = e || new Error("ошибка загрузки"); } finally { clearTimeout(timer); }
+  }
+  throw failAs("LibError", err);
+}
 const RX_DATE = /^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4}|\d{2})(?!\d)/;
 const RX_NUM = /^([+\-−–]?)\s*(\d{1,3}(?:[   ]\d{3})+|\d{1,3}(?:,\d{3})+(?=\.\d)|\d+)(?:[.,](\d{1,2}))?$/;
-const CUR_WORDS = { "₸": "KZT", kzt: "KZT", "тг": "KZT", "тенге": "KZT", usd: "USD", "$": "USD", eur: "EUR", "€": "EUR", rub: "RUB", "₽": "RUB", "руб": "RUB", cny: "CNY", "¥": "CNY", aed: "AED", gbp: "GBP", try: "TRY", kgs: "KGS", uzs: "UZS" };
-const RX_CUR = /\s*(₸|kzt|тг|тенге|usd|\$|eur|€|rub|₽|руб|cny|¥|aed|gbp|try|kgs|uzs)\.?$/i;
-const RX_CUR_ONLY = /^(₸|kzt|тг|тенге|usd|\$|eur|€|rub|₽|руб|cny|¥|aed|gbp|try|kgs|uzs)\.?$/i;
+const CUR_WORDS = { "₸": "KZT", kzt: "KZT", "тг": "KZT", "тенге": "KZT", "теңге": "KZT", usd: "USD", "$": "USD", eur: "EUR", "€": "EUR", rub: "RUB", "₽": "RUB", "руб": "RUB", cny: "CNY", "¥": "CNY", aed: "AED", gbp: "GBP", try: "TRY", kgs: "KGS", uzs: "UZS" };
+const RX_CUR = /\s*(₸|kzt|тг|те[нң]ге|usd|\$|eur|€|rub|₽|руб|cny|¥|aed|gbp|try|kgs|uzs)\.?$/i;
+const RX_CUR_ONLY = /^(₸|kzt|тг|те[нң]ге|usd|\$|eur|€|rub|₽|руб|cny|¥|aed|gbp|try|kgs|uzs)\.?$/i;
 // сумма в ячейке: «- 2 500,00 ₸», «+10 000.00», «1,234.56 USD», «-2300»
 function parseAmountCell(raw, typed) {
   let s = String(raw == null ? "" : raw).replace(/\s+/g, " ").trim();
@@ -693,11 +718,13 @@ const RX_INCOME = /(пополнен|зачислен|поступлен|воз�
 const RX_END_BAL = /(доступно на|остаток на конец|исходящий остаток|конечный остаток|остаток на \d|итоговый остаток|баланс на \d|closing balance)/i;
 const RX_START_BAL = /(остаток на начало|входящий остаток|начальный остаток|opening balance)/i;
 
+// описание операции: части по столбцам, без нулевых сумм и номера карты
+const joinDesc = (parts, foreign) => [...parts.map((p) => p.t), foreign].join(" ").replace(/(^|\s)[+\-]?0[.,]00(?=\s|\*|$)/g, " ").replace(/\*+\d{4}\b/g, " ").replace(/\s+/g, " ").trim();
 function parseStatement(rows) {
   const txs = [];
   let cols = null, cur = null;
   const text = rows.slice(0, 60).map((r) => r.cells.map((c) => c.text).join(" ")).join("\n");
-  const curM = text.match(/валюта\s+сч[её]та[:\s]+([A-Za-zА-Яа-я₸$€₽¥]+)/i);
+  const curM = text.match(/валюта\s+сч[её]та[:\s]+([A-Za-zА-Яа-яңҢ₸$€₽¥]+)/i);
   if (curM) cur = CUR_WORDS[curM[1].toLowerCase()] || (CUR_CODES.has(curM[1].toUpperCase()) ? curM[1].toUpperCase() : null);
   const bals = [];
   for (const row of rows) {
@@ -723,7 +750,9 @@ function parseStatement(rows) {
       // продолжение описания с прошлой строки
       const hasAmt = row.cells.some((c) => { const a = parseAmountCell(c.text, c.typed); return a && a.strong; });
       if (last && !hasAmt && last.page === row.page && last.y - row.y < 40 && full.length < 90 && !RX_SKIP.test(full) && !/(страниц|page|www\.|kaspi\.kz|бик|bic|лицензи)/i.test(full)) {
-        last.desc = (last.desc + " " + full).trim(); last.y = row.y;
+        // текст дописываем в свой столбец; raw — прежний порядок слов: по нему узнаём уже загруженные операции
+        for (const c of row.cells) { const col = colOf(cols, c, row.table), p = col && last.parts.find((x) => x.col === col); if (p) p.t += " " + c.text; else last.parts.push({ t: c.text, col }); }
+        last.raw = (last.raw + " " + full).trim(); last.desc = joinDesc(last.parts, last.foreign); last.y = row.y;
       }
       continue;
     }
@@ -749,7 +778,7 @@ function parseStatement(rows) {
       }
       if (col && col.kind === "cur" && /^[A-Za-z]{3}$/.test(c.text)) { rowCur = c.text.toUpperCase(); continue; }
       if (/^\*+\d{4}$|^\d{4}\s?\*+/.test(c.text)) continue;              // номер карты
-      descParts.push(c.text);
+      descParts.push({ t: c.text, col });
     }
     const nz = (k) => cands.find((x) => x.kind === k && x.a.v > 0);
     let foreign = "";
@@ -768,9 +797,9 @@ function parseStatement(rows) {
       if (pref) picked = { v: pref.a.v, sign: pref.a.sign, cur: pref.a.cur };
     }
     if (!picked) continue;
-    const desc = [...descParts, foreign].join(" ").replace(/(^|\s)[+\-]?0[.,]00(?=\s|\*|$)/g, " ").replace(/\*+\d{4}\b/g, " ").replace(/\s+/g, " ").trim();
+    const desc = joinDesc(descParts, foreign);
     if (!picked.type) picked.type = picked.sign > 0 ? "income" : picked.sign < 0 ? "expense" : (RX_INCOME.test(desc) ? "income" : "expense");
-    txs.push({ date, amount: Math.round(picked.v * 100) / 100, type: picked.type, desc, cur: picked.cur || rowCur || null, page: row.page, y: row.y });
+    txs.push({ date, amount: Math.round(picked.v * 100) / 100, type: picked.type, desc, raw: desc, parts: descParts, foreign, cur: picked.cur || rowCur || null, page: row.page, y: row.y });
   }
   // остаток на конец: «Доступно на / исходящий остаток», иначе остаток на самую позднюю дату
   const ex = bals.find((b) => b.explicit && !b.start);
@@ -821,21 +850,24 @@ function guessCategory(desc, type, learned) {
 }
 // какой счёт: ищем название банка в выписке и в названиях счетов
 const BANKS = [["kaspi", /kaspi|каспи/i], ["halyk", /halyk|халык|народн/i], ["jusan", /jusan|жусан/i], ["freedom", /freedom|фридом/i], ["forte", /forte|форте/i], ["bcc", /bcc|центркредит|centercredit/i], ["bereke", /bereke|береке/i], ["home credit", /home ?credit|хоум/i], ["otbasy", /otbasy|отбасы/i], ["eurasian", /eurasian|евразийск/i], ["rbk", /\brbk\b|рбк/i], ["altyn", /altyn|алтын/i]];
-function guessAccount(text, accounts) {
-  const head = String(text || "").slice(0, 400);
+function guessAccount(text, accounts, currency) {
+  const lines = String(text || "").split("\n");
+  const title = lines.filter((l, i) => /выписк/i.test(l) || (i && /^\s*выписка\s*$/i.test(lines[i - 1])));
+  const head = [String(text || "").slice(0, 400), ...title].join("\n");
   const isDep = /депозит|deposit|сбережен/i.test(head);
   const words = (head.match(/[A-Za-zА-Яа-яЁё]{3,}/g) || []).map((w) => w.toLowerCase());
   for (const [, rx] of BANKS) if (rx.test(text)) {
     const list = accounts.filter((x) => rx.test(x.name || ""));
     if (!list.length) continue;
     const score = (a) => ((a.type === "deposit" || /депозит/i.test(a.name)) === isDep ? 2 : 0)
-      + (String(a.name || "").toLowerCase().split(/[^a-zа-яё]+/).some((w) => w.length >= 3 && !rx.test(w) && words.includes(w)) ? 3 : 0);
+      + (String(a.name || "").toLowerCase().split(/[^a-zа-яё]+/).some((w) => w.length >= 3 && !rx.test(w) && words.includes(w)) ? 3 : 0)
+      + (currency && a.currency === currency ? 1 : 0);
     return list.slice().sort((a, b) => score(b) - score(a))[0].id;
   }
   return null;
 }
 // пополнения и переводы между своими счетами — это не доход/расход, а перевод
-const OWN_RX = /(депозит|между сво|сво(их|ими|й) сч|собствен|own account|сбережен)/i;
+const OWN_RX = /(депозит|между сво|сво(их|ими|им|й|его|ему|[её]м) сч|собствен|own account|сбережен)/i;
 const TOPUP_RX = /^(пополнени|top ?-?up|cash ?in|взнос налич)/i;
 const REAL_INCOME_RX = /(зарплат|заработн|зп(?![а-я])|аванс|пенси|пособи|стипенд|кэшб[эе]к|cashback|вознагражд|процент|дивиденд|возврат|refund|бонус|выигрыш|преми|алимент|гонорар)/i;
 function isOwnTransfer(desc, type) {
@@ -874,20 +906,28 @@ function guessPeer(desc, accounts, selfId) {
     if (pick) return pick.id;
   }
   if (/налич|терминал|банкомат|cash/i.test(d)) { const c = others.find((a) => a.type === "cash"); if (c) return c.id; }
-  for (const [, rx] of BANKS) if (rx.test(d)) { const list = others.filter((a) => rx.test(a.name || "")); if (list.length) return (list.find((a) => !isDep(a)) || list[0]).id; }
+  for (const [, rx] of BANKS) if (rx.test(d)) {
+    const list = others.filter((a) => rx.test(a.name || ""));
+    const named = list.find((a) => String(a.name).toLowerCase().split(/[^a-zа-яё0-9]+/).some((w) => w.length >= 3 && !rx.test(w) && d.toLowerCase().includes(w)));
+    if (list.length) return (named || list.find((a) => !isDep(a)) || list[0]).id;
+  }
   return null;
 }
-async function fileRows(file, askPassword) {
+async function fileRows(file, askPassword, onPage) {
   const name = (file.name || "").toLowerCase();
-  const buf = await file.arrayBuffer();
-  if (name.endsWith(".pdf") || file.type === "application/pdf") {
-    const pdfjs = await import(PDFJS + "pdf.min.mjs");
-    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+  const buf = await file.arrayBuffer().catch((e) => { throw failAs("FileError", e); });
+  // вид файла — и по содержимому: имя после пересылки бывает без «.pdf»
+  const head = new TextDecoder("latin1").decode(new Uint8Array(buf, 0, Math.min(1024, buf.byteLength)));
+  if (name.endsWith(".pdf") || file.type === "application/pdf" || head.includes("%PDF-")) {
+    const pdfjs = await loadLib("pdf");
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false });
-    task.onPassword = (cb, reason) => { const p = askPassword(reason === 2); if (p == null) task.destroy(); else cb(p); };
-    const doc = await task.promise;
+    let noPass = false;
+    task.onPassword = (cb, reason) => { const p = askPassword(reason === 2); if (p == null) { noPass = true; task.destroy(); } else cb(p); };
+    const doc = await task.promise.catch((e) => { throw noPass ? failAs("PasswordException", e) : e; });
     const rows = [];
     for (let p = 1; p <= doc.numPages; p++) {
+      if (onPage) onPage(p, doc.numPages);
+      await new Promise((r) => setTimeout(r)); // даём экрану обновиться
       const page = await doc.getPage(p);
       const tc = await page.getTextContent();
       rows.push(...itemsToRows(tc.items, p));
@@ -895,8 +935,8 @@ async function fileRows(file, askPassword) {
     doc.destroy();
     return rows;
   }
-  if (/\.(xlsx|xls|xlsm|ods)$/.test(name)) {
-    const X = await import(XLSX_URL);
+  if (/\.(xlsx|xls|xlsm|ods)$/.test(name) || /^(PK\x03\x04|\xD0\xCF\x11\xE0)/.test(head)) {
+    const X = await loadLib("xlsx");
     const wb = X.read(new Uint8Array(buf), { type: "array", cellDates: true });
     const out = [];
     for (const sn of wb.SheetNames) out.push(...X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: "" }));
@@ -1002,8 +1042,9 @@ async function decodeRemont(raw) {
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
-const APP_VER = "2026-12-23";
+const APP_VER = "2026-12-24";
 const CHANGES = [
+  ["📄", "Выписка читается надёжнее и без интернета: модуль чтения хранится в самом приложении. Если что-то помешало, видно, что именно, и есть кнопка «Повторить»"],
   ["📊", "Новая главная — дашборд: капитал и его рост, деньги, имущество, долги. Нажмите на строку, чтобы открыть подробности"],
   ["🔔", "«Требует внимания»: всё, что нужно сделать, — одним списком с кнопками"],
   ["📅", "Платежи на неделю: видно общую сумму и хватает ли денег на картах"],
@@ -3632,16 +3673,29 @@ async function start() {
   function sheetHead(title) {
     return h("div", { class: "sheet-head" }, h("h2", {}, title), h("button", { type: "button", class: "x", onclick: closeModal, "aria-label": "Закрыть" }, "×"));
   }
+  // почему файл не прочитался: словами, для незнакомой ошибки — с кодом
+  function readErrText(e) {
+    const kind = (e && e.name) || "";
+    if (kind === "PasswordException") return "нужен пароль от файла.";
+    if (kind === "LibError") return navigator.onLine === false ? "нет интернета, а модуль чтения ещё не сохранён на телефоне. Подключитесь к сети и нажмите «Повторить»."
+      : "модуль чтения не загрузился — слабая связь. Дело не в файле, нажмите «Повторить».";
+    if (kind === "FileError") return "телефон не отдал файл. Нажмите «Повторить» или сохраните выписку в «Файлы» и выберите её оттуда.";
+    if (kind === "InvalidPDFException") return "файл пустой или скачан не полностью. Скачайте выписку в приложении банка ещё раз.";
+    return `не удалось прочитать файл. Код ошибки: ${[kind, e && e.message].filter(Boolean).join(": ").slice(0, 140) || "нет"}`;
+  }
   async function importFiles(files) {
     const sheet = h("div", { class: "sheet tall" });
     setKids(modalRoot, h("div", { class: "overlay" }, sheet));
     document.body.style.overflow = "hidden";
-    setKids(sheet, sheetHead("Выписка"), h("p", { class: "muted" }, "Читаю выписку… Файл обрабатывается прямо на телефоне и никуда не отправляется."));
+    const step = h("b", {}, "Читаю выписку…");
+    setKids(sheet, sheetHead("Выписка"), h("p", { class: "muted" }, step, " Файл обрабатывается прямо на телефоне и никуда не отправляется."));
+    const slow = setTimeout(() => { step.textContent = "Загружаю модуль чтения…"; }, 3000);
+    const onPage = (p, n) => { clearTimeout(slow); step.textContent = n > 1 ? `Читаю выписку: страница ${p} из ${n}…` : "Читаю выписку…"; };
     const all = [], errs = [];
-    let endBal = null, text = "", currency = null;
+    let endBal = null, text = "", currency = null, again = false;
     for (const f of files) {
       try {
-        const rows = await fileRows(f, (wrong) => window.prompt(wrong ? "Пароль не подошёл. Введите пароль от PDF ещё раз:" : "Файл защищён паролем. Введите пароль от PDF:"));
+        const rows = await fileRows(f, (wrong) => window.prompt(wrong ? "Пароль не подошёл. Введите пароль от PDF ещё раз:" : "Файл защищён паролем. Введите пароль от PDF:"), onPage);
         const r = parseStatement(rows);
         all.push(...r.txs.map((t) => ({ ...t, file: f.name })));
         if (r.endBal != null) endBal = r.endBal;
@@ -3649,12 +3703,14 @@ async function start() {
         text += r.text + "\n";
         if (!r.txs.length) errs.push(`${f.name}: операции не найдены. Если это фото или скан, скачайте выписку в PDF из приложения банка.`);
       } catch (e) {
-        errs.push(`${f.name}: ${e && e.name === "PasswordException" ? "нужен пароль от файла" : "не удалось прочитать файл" + (navigator.onLine === false ? " — нет интернета, чтобы загрузить модуль чтения PDF" : "")}.`);
+        errs.push(`${f.name}: ${readErrText(e)}`); again = true;
       }
     }
+    clearTimeout(slow);
     if (!all.length) {
       setKids(sheet, sheetHead("Выписка"), h("div", { class: "err", style: "white-space:pre-line" }, errs.join("\n") || "Операции не найдены."),
-        h("p", { class: "muted small-text" }, "Подходят PDF-выписки из приложений банков (Kaspi, Halyk, Jusan, Freedom, Forte, BCC и др.), а также CSV и Excel."),
+        h("p", { class: "muted small-text", style: "margin:10px 0 0" }, "Подходят PDF-выписки из приложений банков (Kaspi, Halyk, Jusan, Freedom, Forte, BCC и др.), а также CSV и Excel."),
+        again && h("button", { class: "block", onclick: () => importFiles(files) }, "Повторить"),
         h("button", { class: "block ghost", onclick: closeModal }, "Закрыть"));
       return;
     }
@@ -3665,10 +3721,10 @@ async function start() {
   function reviewImport(sheet, list, info) {
     const accs = S.data.accounts;
     const lastAcc = localStorage.getItem("mf_imp_acc_" + S.viewUid);
-    let accId = guessAccount(info.text, accs) || (accs.some((a) => a.id === lastAcc) ? lastAcc : (accs[0] && accs[0].id) || "");
+    let accId = guessAccount(info.text, accs, info.currency) || (accs.some((a) => a.id === lastAcc) ? lastAcc : (accs[0] && accs[0].id) || "");
     const occ = {};
     const rows = list.map((t) => {
-      const mkey = merchantKey(t.desc);
+      const mkey = merchantKey(t.raw || t.desc);
       const base = `${t.date}|${t.type}|${t.amount}|${mkey}`;
       const n = (occ[t.file + "|" + base] = (occ[t.file + "|" + base] || 0) + 1);
       const xfer = isOwnTransfer(t.desc, t.type);

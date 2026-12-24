@@ -74,10 +74,18 @@ store.set("admins/U1", { role: "owner" });
 const oldYear = new Date().getFullYear() - 3;
 store.set("users/U1/transactions/old1", { type: "expense", amount: 7777, currency: "KZT", category: "Подарки", date: `${oldYear}-03-10`, note: "старая" });
 
-const code = script.replace('await import(PDFJS + "pdf.min.mjs")', "globalThis.__pdfjs").replace(/await Promise\.all\(\[\s*import\(CDN \+ "firebase-app\.js"\), import\(CDN \+ "firebase-auth\.js"\), import\(CDN \+ "firebase-firestore\.js"\)\s*\]\)/, "[{ initializeApp: () => ({}) }, globalThis.__A, globalThis.__F]");
+const code = script.replace("import(new URL(base", "globalThis.__import(new URL(base").replace("const LIB_WAIT = 40000", "const LIB_WAIT = 1500").replace("const libs = {}", "const libs = globalThis.__libs = {}").replace(/await Promise\.all\(\[\s*import\(CDN \+ "firebase-app\.js"\), import\(CDN \+ "firebase-auth\.js"\), import\(CDN \+ "firebase-firestore\.js"\)\s*\]\)/, "[{ initializeApp: () => ({}) }, globalThis.__A, globalThis.__F]");
 globalThis.__A = A; globalThis.__F = F;
-const pdfjsReal = await import("pdfjs-dist/legacy/build/pdf.mjs");
-globalThis.__pdfjs = { getDocument: pdfjsReal.getDocument, GlobalWorkerOptions: {} };
+// модули чтения PDF и Excel — те самые файлы из lib/; libNet решает, что «ответит сеть»: ok, fail или hang
+const libLog = [], libFile = (u) => u.match(/\/lib\/[^?]+/) ? ".." + u.match(/\/lib\/[^?]+/)[0] : u.includes("/pdfjs-dist@4.4.168/") ? "../lib/pdfjs-4.4.168/" + u.match(/[^/?]+\.mjs/)[0] : "../lib/xlsx-0.18.5/xlsx.mjs";
+let libNet = () => "ok";
+globalThis.__import = async (u) => {
+  libLog.push(u);
+  const r = libNet(u);
+  if (r === "hang") return new Promise(() => {});
+  if (r === "fail") throw new TypeError("Importing a module script failed.");
+  return import(new URL(libFile(u), import.meta.url));
+};
 const errors = [];
 process.on("unhandledRejection", (e) => errors.push(e));
 w.addEventListener("error", (e) => errors.push(e.error || e.message));
@@ -305,8 +313,46 @@ const pickFile = async (path, label = "📄 Загрузить выписку") 
   for (let i = 0; i < 60 && !$("#modal .imp-row") && !$("#modal .err"); i++) await tick(100);
 };
 check("кнопка «Загрузить выписку» в Операции", !!btn("📄 Загрузить выписку"));
-await pickFile("samples/halyk.pdf");
+check("lib/pdfjs — официальные файлы без изменений", ["pdf.min.mjs", "pdf.worker.min.mjs"].every((f) => fs.readFileSync("../lib/pdfjs-4.4.168/" + f).equals(fs.readFileSync("node_modules/pdfjs-dist/legacy/build/" + f))));
 const M = () => $("#modal").textContent;
+// модуль чтения не загрузился: понятная причина и «Повторить»; следующая попытка — по новому адресу (Safari помнит неудачу)
+libNet = () => "fail";
+await pickFile("samples/halyk.pdf");
+check("нет модуля чтения — видно, что дело не в файле", $("#modal .err") && $("#modal .err").textContent.startsWith("halyk.pdf: модуль чтения не загрузился") && !!btn("Повторить", $("#modal")), M());
+const pdfAsks = libLog.filter((u) => u.includes("pdf.min.mjs"));
+check("три попытки: своя копия дважды, затем запасной адрес", pdfAsks.length === 3 && pdfAsks[0].endsWith("/moi-finansy/lib/pdfjs-4.4.168/pdf.min.mjs") && /\/moi-finansy\/lib\/.*\?r=/.test(pdfAsks[1]) && /cdn\.jsdelivr\.net.*\?r=/.test(pdfAsks[2]), pdfAsks.join(" "));
+check("адреса попыток не повторяются", new Set(libLog).size === libLog.length, libLog.join(" "));
+libNet = () => "ok";
+btn("Повторить", $("#modal")).click();
+for (let i = 0; i < 60 && !$("#modal .imp-row") && !$("#modal .err"); i++) await tick(100);
+check("«Повторить» читает тот же файл", M().includes("Найдено: 5"), M().slice(0, 300));
+$("#modal .x").click(); await tick();
+delete globalThis.__libs.pdf; libNet = (u) => u.includes("/lib/") ? "fail" : "ok";
+await pickFile("samples/halyk.pdf");
+check("своя копия недоступна — читаем с запасного адреса", M().includes("Найдено: 5"), M().slice(0, 300));
+$("#modal .x").click(); await tick();
+delete globalThis.__libs.pdf; let hangs = 0; libNet = (u) => u.includes("worker") && hangs++ === 0 ? "hang" : "ok";
+await pickFile("samples/halyk.pdf");
+check("загрузка зависла — пробуем снова, а не ждём вечно", M().includes("Найдено: 5") && hangs === 2, `${hangs} ${M().slice(0, 200)}`);
+$("#modal .x").click(); await tick();
+libNet = () => "ok"; libLog.length = 0;
+fs.writeFileSync("/tmp/broken.pdf", fs.readFileSync("samples/halyk.pdf").subarray(0, 900));
+await pickFile("/tmp/broken.pdf");
+check("недокачанный PDF — просим скачать ещё раз", M().includes("скачан не полностью") || M().includes("операции не найдены"), M());
+$("#modal .x").click(); await tick();
+fs.copyFileSync("samples/halyk.pdf", "/tmp/vypiska");
+await pickFile("/tmp/vypiska");
+check("PDF без «.pdf» в имени узнаём по содержимому", M().includes("Найдено: 5"), M().slice(0, 200));
+$("#modal .x").click(); await tick();
+{
+  const X = await import("../lib/xlsx-0.18.5/xlsx.mjs"), wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([["Дата", "Описание", "Сумма"], ["05.11.2025", "Оплата Glovo", -4500], ["06.11.2025", "Magnum", -1200]]), "Лист1");
+  fs.writeFileSync("/tmp/bank.xlsx", X.write(wb, { type: "buffer", bookType: "xlsx" }));
+}
+await pickFile("/tmp/bank.xlsx");
+check("Excel-выписка: 2 операции, модуль — из своей копии", M().includes("Найдено: 2") && libLog.length === 1 && libLog[0].endsWith("/moi-finansy/lib/xlsx-0.18.5/xlsx.mjs"), M().slice(0, 200) + libLog.join(" "));
+$("#modal .x").click(); await tick();
+await pickFile("samples/halyk.pdf");
 check("выписка Halyk: найдено 5 операций", M().includes("Найдено: 5"), M().slice(0, 300));
 const accS = $$("#modal select")[0];
 check("счёт определён по банку: Halyk", accS.value === "hal", accS.value);
@@ -440,6 +486,16 @@ $$("#modal button").find((b) => /^(Позже|Хорошо)$/.test(b.textContent
 await pickFile("samples/kaspi.pdf");
 check("повторная загрузка Kaspi: всё уже загружено", M().includes("к загрузке: 0"), M().slice(0, 200));
 $("#modal .x").click(); await tick();
+// новый вид выписки Kaspi: справка на первой странице, «Поступление со / своего счета» в две строки, значки «заблокировано»
+store.set("users/U1/accounts/kpay", { name: "Kaspi Pay", type: "bank", balance: 90000, currency: "KZT" }); notify(); await tick(80);
+await pickFile("samples/kaspi-spravka.pdf");
+check("Kaspi со справкой: 7 операций, остаток 13 751 ₸", M().includes("Найдено: 7") && M().replace(/\s/g, "").includes("Поставитьостатокизвыписки:13751₸"), M().slice(0, 400));
+check("счёт — «Kaspi Gold» в тенге: по названию в выписке и валюте", $$("#modal select")[0].value === "kgold", $$("#modal select")[0].value);
+const own = $$("#modal .imp-row").filter((r) => r.textContent.includes("Поступление со своего счета С Kaspi"));
+check("«Поступление со своего счета» — пополнение: 2 с депозита, 1 с Kaspi Pay", own.length === 3 && own.map((r) => r.querySelector("select").value).sort().join() === "kdep,kdep,kpay" && M().includes("между своими счетами: 3"), own.map((r) => r.textContent.slice(0, 60) + r.querySelector("select").value).join(" | "));
+check("доходов нет, расходы 49 570 ₸", /к загрузке: 7\+0₸−49570₸/.test(M().replace(/(\d)\s(?=\d)/g, "$1").replace(/[\u00a0\u202f]/g, "").replace(/ ₸/g, "₸")), M().slice(0, 700));
+$("#modal .x").click(); await tick();
+store.delete("users/U1/accounts/kpay"); notify(); await tick(80);
 // CSV без остатка: пополнение увеличивает счёт, удаление возвращает
 fs.writeFileSync("/tmp/topup.csv", "Дата;Описание;Сумма;Валюта\n01.12.2025;Пополнение счета;50000;KZT\n02.12.2025;Оплата Glovo;-3000;KZT\n");
 await pickFile("/tmp/topup.csv");

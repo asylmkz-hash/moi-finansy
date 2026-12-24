@@ -4,7 +4,7 @@ name: Проверки
 on:
   push:
     branches: [main]
-    paths: ["index.html", "sw.js", "scripts/**", "bot/**", "worker/**", "tests/**", ".github/workflows/tests.yml"]
+    paths: ["index.html", "sw.js", "lib/**", "scripts/**", "bot/**", "worker/**", "tests/**", ".github/workflows/tests.yml"]
   pull_request:
   workflow_dispatch:
 

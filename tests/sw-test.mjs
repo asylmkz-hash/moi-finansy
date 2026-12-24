@@ -31,6 +31,13 @@ async function go(url, { mode = "cors", method = "GET", body } = {}) {
   try { const r = await p; return r; } catch (e) { return "ERR"; }
 }
 const text = async (r) => (r && r !== "ERR" ? await r.text() : String(r));
+// установка: модули чтения PDF сохраняются сразу; если сети нет — установка всё равно проходит
+const PDF = SCOPE + "lib/pdfjs-4.4.168/pdf.min.mjs", XLS = SCOPE + "lib/xlsx-0.18.5/xlsx.mjs";
+const install = async () => { let p; handlers.install({ waitUntil: (x) => { p = x; } }); await p; };
+net = "off"; await install(); ok("установка без сети не падает", true);
+net = "on"; await install();
+ok("при установке сохранены оба файла PDF-модуля", fetched.filter((u) => u.includes("/lib/pdfjs")).length >= 2 && !!(await caches.match(PDF)) && !!(await caches.match(PDF.replace("pdf.min", "pdf.worker.min"))));
+const nInst = fetched.length; await install(); ok("повторная установка не качает их заново", fetched.length === nInst);
 await handlers.activate({ waitUntil: (p) => p });
 // онлайн: страница из сети и сохранена
 let r = await go(SCOPE + "?share=1", { mode: "navigate" });
@@ -49,6 +56,19 @@ r = await go("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"); ok("
 r = await go("https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen"); ok("запросы к данным не перехватываются", r === null);
 r = await go("https://asylmkz-hash.github.io/remont/", { mode: "navigate" }); ok("приложение «Ремонт» не перехватывается", r === null);
 r = await go(SCOPE + "tests/run.mjs"); ok("прочие файлы не кэшируются", r === null);
+// модули чтения выписок
+let n1 = fetched.length;
+r = await go(PDF); ok("без сети: PDF-модуль из кэша, без запроса в сеть", (await text(r)).includes("pdf.min.mjs") && fetched.length === n1);
+r = await go(PDF + "?r=abc"); ok("без сети: повтор «?r=» тоже отдаёт сохранённый модуль", (await text(r)).includes("pdf.min.mjs") && fetched.length === n1 + 1);
+r = await go(XLS); ok("без сети: Excel-модуль ещё не сохранён — ошибка", r === "ERR");
+net = "on"; version = 3;
+r = await go(PDF + "?r=def"); ok("повтор «?r=» берёт модуль из сети заново", (await text(r)).includes("v3"));
+await new Promise((f) => setTimeout(f, 20));
+r = await go(PDF); ok("и обновляет сохранённую копию (одну, без «?r=»)", (await text(r)).includes("v3") && (await cacheObj("mf-app-v1").keys()).filter((q) => q.url.includes("pdf.min.mjs")).length === 1);
+r = await go(XLS); ok("Excel-модуль сохраняется при первом чтении", (await text(r)).includes("xlsx.mjs"));
+net = "off"; await new Promise((f) => setTimeout(f, 20));
+r = await go(XLS); ok("без сети: Excel-модуль из кэша", (await text(r)).includes("xlsx.mjs"));
+version = 2;
 r = await go(SCOPE + "manifest.webmanifest"); ok("без сети и без копии — обычная ошибка", r === "ERR");
 // медленная сеть: через 4 секунды копия
 net = "slow";
