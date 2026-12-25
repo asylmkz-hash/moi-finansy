@@ -1,11 +1,11 @@
 {
   "source": "KASE",
   "note": "Средневзвешенные курсы биржевых торгов KASE; цены бумаг — KASE и Yahoo Finance",
-  "updated": "2026-12-25T10:19:54.716Z",
+  "updated": "2026-12-25T12:01:48.187Z",
   "kzt": {
     "USD": {
-      "rate": 459.07,
-      "date": "2026-12-24",
+      "rate": 456.73,
+      "date": "2026-12-25",
       "symbol": "USDKZT_TOM",
       "kind": "weighted"
     },
@@ -36,17 +36,17 @@
   },
   "prices": {
     "KASE:KSPI": {
-      "price": 40999,
+      "price": 40952,
       "currency": "KZT",
       "date": "2026-12-25"
     },
     "KASE:HSBK": {
-      "price": 388.5,
+      "price": 388.27,
       "currency": "KZT",
       "date": "2026-12-25"
     },
     "KASE:KCEL": {
-      "price": 3219.01,
+      "price": 3218,
       "currency": "KZT",
       "date": "2026-12-25"
     },
@@ -56,17 +56,17 @@
       "date": "2026-12-25"
     },
     "KASE:KEGC": {
-      "price": 1543.99,
+      "price": 1545,
       "currency": "KZT",
       "date": "2026-12-25"
     },
     "KASE:KZAP": {
-      "price": 26084.5,
+      "price": 26020.2,
       "currency": "KZT",
       "date": "2026-12-25"
     },
     "KASE:KMGZ": {
-      "price": 35559,
+      "price": 35800,
       "currency": "KZT",
       "date": "2026-12-25"
     },
@@ -76,12 +76,12 @@
       "date": "2026-12-25"
     },
     "KASE:AIRA": {
-      "price": 695.01,
+      "price": 696.12,
       "currency": "KZT",
       "date": "2026-12-25"
     },
     "KASE:KZTK": {
-      "price": 46063,
+      "price": 46000,
       "currency": "KZT",
       "date": "2026-12-25"
     },
@@ -96,7 +96,7 @@
       "date": "2026-12-25"
     },
     "KASE:RAHT": {
-      "price": 17022,
+      "price": 17210,
       "currency": "KZT",
       "date": "2026-12-25"
     },
@@ -106,7 +106,7 @@
       "date": "2026-12-25"
     },
     "KASE:MMGZp": {
-      "price": 6179.1,
+      "price": 6179,
       "currency": "KZT",
       "date": "2026-12-25"
     },
