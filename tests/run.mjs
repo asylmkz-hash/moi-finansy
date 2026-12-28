@@ -988,6 +988,59 @@ if (recBtns.length) { recBtns[0].click(); await tick(80); check("кнопка с
   const sel = $$("select").find((x) => x.getAttribute("aria-label") === "Счёт"); sel.value = ""; sel.dispatchEvent(new w.Event("change")); await tick();
 }
 
+// --- расшифровка сумм в отчётах ---
+{
+  const num = (x) => Number(String(x).replace(/[^\d−-]/g, "").replace("−", "-"));
+  const d0 = ymdL(new Date());
+  const mk = (id, o) => store.set("users/U1/transactions/" + id, { type: "expense", currency: "KZT", accountId: null, date: d0, ts: 5, ...o });
+  mk("dr1", { amount: 7000, category: "Зоотовары", note: "Zoomir 12" }); mk("dr2", { amount: 3000, category: "Зоотовары", note: "ZOOMIR" }); mk("dr3", { amount: 5000, category: "Зоотовары", note: "Ветклиника" });
+  notify(); await tick(80);
+  await clickTab("Операции"); await clickTab("Отчёты"); await seg("💸 Доходы и расходы"); await seg("Месяц"); await tick(80);
+  const catRow = $$(".item.tap").find((x) => x.textContent.includes("Зоотовары"));
+  check("отчёт: под категорией видно, на что ушло", catRow && /Zoomir|ZOOMIR/.test(catRow.textContent) && catRow.textContent.includes("Ветклиника"), catRow && catRow.textContent);
+  catRow.click(); await tick();
+  const rows = () => $$("#modal .item.tap");
+  check("расшифровка категории: получатели сгруппированы", M().includes("Зоотовары") && rows().length === 2 && rows()[0].textContent.replace(/\s/g, "").includes("10000₸") && rows()[0].textContent.includes("2 операции"), M().slice(0, 300));
+  rows()[0].click(); await tick();
+  check("внутри получателя — его операции", rows().length === 2 && M().replace(/\s/g, "").includes("10000₸"), M().slice(0, 300));
+  rows().find((x) => x.textContent.replace(/\s/g, "").includes("7000")).click(); await tick();
+  field("Сумма").value = "8000"; await submit(); await tick(400);
+  check("после правки операции — возврат в расшифровку с новой суммой", M().replace(/\s/g, "").includes("11000₸") && rows().length === 2, M().slice(0, 300));
+  $$("#modal .x").find((b) => b.getAttribute("aria-label") === "Назад").click(); await tick();
+  check("«Назад» возвращает к категории", rows().length === 2 && M().includes("Ветклиника") && M().replace(/\s/g, "").includes("16000₸"), M().slice(0, 200));
+  $$("#modal .x").pop().click(); await tick(250);
+  check("расшифровка закрывается и не открывается снова", !$("#modal .sheet"));
+  // сумма плитки = сумма расшифровки
+  for (const lab of ["Доходы", "Расходы"]) {
+    const k = $$(".kpi.tap").find((x) => x.firstChild.textContent === lab), v = num(k.querySelector(".v").textContent);
+    k.click(); await tick();
+    check(`«${lab}» в отчёте = сумма в расшифровке`, num($("#modal .sheet > .num").textContent) === v, `${v} / ${$("#modal .sheet > .num").textContent}`);
+    $$("#modal .x").pop().click(); await tick(50);
+  }
+  // капитал: изменение по видам и позициям сходится
+  const pm = new Date(); pm.setDate(0); const pmD = ymdL(pm), pid = "users/U1/snapshots/" + pmD.slice(0, 7), oldS = store.get(pid);
+  const live = [...store.entries()].filter(([k]) => k.startsWith("users/U1/accounts/")).map(([k, v]) => ({ s: "accounts", id: k.split("/").pop(), n: v.name, c: v.type || "", v: 1000 }));
+  const stS = { at: pmD, base: "KZT", money: 1000 * live.length, assets: 1000 * live.length, debt: 0, net: 1000 * live.length, byCat: {}, items: live };
+  store.set(pid, { open: stS, close: stS }); notify(); await tick(100);
+  await seg("💼 Капитал"); await seg("Месяц"); await tick(80);
+  const lineOf = (n) => $$(".row.tap").find((x) => x.textContent.startsWith(n));
+  const mon = lineOf("Деньги на счетах"), monV = num(mon.querySelector("b").textContent);
+  mon.click(); await tick();
+  const rowsSum = rows().reduce((a, x) => a + num(x.querySelector("b").textContent), 0);
+  check("капитал: «Деньги на счетах» раскрываются по счетам, сумма сходится", rows().length >= live.length && Math.abs(rowsSum - monV) <= rows().length, `${rowsSum} / ${monV}`);
+  rows()[0].click(); await tick();
+  check("счёт: было → по операциям → стало", M().includes("Было на") && M().includes("Стало на"), M().slice(0, 300));
+  closeM();
+  const rv = lineOf("Переоценка"), rvV = num(rv.querySelector("b").textContent); rv.click(); await tick();
+  const rvSum = $$("#modal .item").reduce((a, x) => a + num(x.querySelector("b").textContent), 0);
+  check("«Переоценка» раскрывается, сумма строк сходится", $$("#modal .item").length > 0 && Math.abs(rvSum - rvV) <= $$("#modal .item").length, `${rvSum} / ${rvV}`);
+  closeM();
+  function closeM() { $("#modal").replaceChildren(); w.document.body.style.overflow = ""; }
+  if (oldS) store.set(pid, oldS); else store.delete(pid);
+  for (const i of ["dr1", "dr2", "dr3"]) store.delete("users/U1/transactions/" + i);
+  await seg("💸 Доходы и расходы"); notify(); await tick(80);
+}
+
 // нет интернета — полоска сверху, появилась связь — исчезает
 check("при связи полоски нет", !$(".netbar"));
 Object.defineProperty(globalThis.navigator, "onLine", { value: false, configurable: true }); w.dispatchEvent(new w.Event("offline")); await tick();

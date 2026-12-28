@@ -85,6 +85,7 @@
   .sheet { background: var(--card); width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
   @media (min-width: 700px) { .overlay { align-items: center; } .sheet { border-radius: 18px; } }
   .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .sheet-head h2.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .x { background: none; color: var(--muted); font-size: 22px; padding: 4px 8px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .seg { display: flex; background: #e7ecea; border-radius: 11px; padding: 3px; gap: 2px; margin-bottom: 12px; }
@@ -200,6 +201,9 @@
     #app.wide .dash { columns: 2; column-gap: 14px; }
     #app.wide .dash > * { break-inside: avoid; }
   }
+  .go { color: var(--muted); font-weight: 600; }
+  .kpi.tap { position: relative; } .kpi.tap::after { content: "›"; position: absolute; right: 12px; top: 8px; color: var(--muted); font-size: 18px; }
+  .chart .col.tap:active { background: var(--bg); }
   .print-only { display: none; }
   @media print {
     nav, .quick, button, .seg, .toast, #modal, .no-print, .banner { display: none !important; }
@@ -1061,8 +1065,9 @@ async function decodeRemont(raw) {
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
 
 // ---------- код-пароль (хранится только на этом устройстве, в виде хеша) ----------
-const APP_VER = "2026-12-24";
+const APP_VER = "2026-12-29";
 const CHANGES = [
+  ["🔎", "Отчёты с расшифровкой: нажмите на любую сумму — увидите, куда ушло (Magnum, такси…), и каждую операцию. В «Капитале» — почему изменился каждый счёт, актив и долг"],
   ["📄", "Выписка читается надёжнее и без интернета: модуль чтения хранится в самом приложении. Если что-то помешало, видно, что именно, и есть кнопка «Повторить»"],
   ["📊", "Новая главная — дашборд: капитал и его рост, деньги, имущество, долги. Нажмите на строку, чтобы открыть подробности"],
   ["🔔", "«Требует внимания»: всё, что нужно сделать, — одним списком с кнопками"],
@@ -2294,7 +2299,9 @@ async function start() {
       dealsCard(),
       h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "По объектам")), objCards.length ? objCards : h("div", { class: "empty" }, "Активных объектов нет")),
       months.length > 0 && h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Оплачено по месяцам")),
-        months.map((k) => h("div", { style: "margin:6px 0" },
+        months.map((k) => h("div", { class: "tap", style: "padding:6px 0", onclick: () => openSheet(drillHead(`Ремонт · ${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`),
+          h("div", { class: "num", style: "font-size:24px;font-weight:700;margin-bottom:8px" }, fmtMoney(byM[k], base, 0)),
+          exp.filter((e) => e.d.slice(0, 7) === k).sort((x, y) => y.s - x.s).map((e) => h("div", { class: "item" }, h("div", { class: "row" }, h("div", { class: "grow", style: "min-width:0" }, h("div", {}, e.n || "Расход на ремонт"), h("div", { class: "muted small-text" }, [dayLabel(e.d), objName(e.o), e.g, e.m === "c" ? "наличные" : "банк"].filter(Boolean).join(" · "))), h("b", { class: "num" }, fmtMoney(e.s, base, 0)))))) },
           h("div", { class: "row small-text" }, h("div", { class: "grow" }, `${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`), h("span", { class: "num" }, fmtMoney(byM[k], base, 0))),
           h("div", { class: "bar" }, h("span", { style: `width:${Math.max(2, Math.round(Math.max(0, byM[k]) / maxM * 100))}%` }))))),
       h("div", { class: "card" },
@@ -3265,7 +3272,7 @@ async function start() {
       x.yieldPct != null && line("Доходность", `${pct1(x.yieldPct)} в год (цель ${fmtNum(strategy().targetYield)}%)`),
       h("p", { class: "muted small-text" }, "Отдача = доход − расходы на содержание + рост стоимости, за последние 12 месяцев в пересчёте на год. Доходы и расходы считаются, если в операции выбран этот актив."),
       x.flows.length > 0 && h("div", { class: "card", style: "margin:6px 0;padding:8px 12px" }, x.flows.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((t) =>
-        h("div", { class: "row small-text", style: "margin:3px 0" }, h("div", { class: "grow ellipsis" }, `${dayLabel(t.date)} · ${t.category}`), h("span", { class: "num " + (t.type === "income" ? "pos" : "neg") }, (t.type === "income" ? "+" : "−") + fmtMoney(t.amount, t.currency, 0))))),
+        h("div", { class: "row small-text tap", style: "padding:5px 0", onclick: () => { drillBack = () => openPerfSheet(x); openTxForm(t); } }, h("div", { class: "grow ellipsis" }, `${dayLabel(t.date)} · ${t.category}`), h("span", { class: "num " + (t.type === "income" ? "pos" : "neg") }, (t.type === "income" ? "+" : "−") + fmtMoney(t.amount, t.currency, 0))))),
       h("div", { class: "grid2", style: "margin-top:8px" },
         h("button", { onclick: () => openTxForm(null, "income", { forAsset: x.key }) }, "+ Доход"),
         h("button", { class: "ghost", onclick: () => openTxForm(null, "expense", { forAsset: x.key }) }, "+ Расход")),
@@ -3377,6 +3384,11 @@ async function start() {
     if (startSt && endSt && startSt.at < endSt.at) {
       const dNet = endSt.net - startSt.net, reval = dNet - saved;
       const pct = startSt.net ? dNet / Math.abs(startSt.net) * 100 : null;
+      const moves = capMoves(startSt, endSt), ctx = { from: startSt.at, to: endSt.at, rFrom: r.from, rTo: endDate, label: `${fmtDay(startSt.at)} – ${fmtDay(endSt.at)}` };
+      const secMoves = { "Деньги на счетах": (m) => m.s === "accounts", "Долги": (m) => m.s === "liabilities", "Погашено долгов": (m) => m.s === "liabilities", "Новые долги": (m) => m.s === "liabilities" };
+      const openCat = (nm) => openMoves(nm, moves.filter(secMoves[nm] || ((m) => m.s === "assets" && ASSET_CATS[m.c] === nm)), ctx);
+      const tapRow = (fn, extra) => ({ class: "row small-text tap", style: "padding:6px 0" + (extra || ""), onclick: fn });
+      const arrow = () => h("span", { class: "go no-print" }, "›");
       const years = daysBetween(startSt.at, endSt.at) / 365;
       const pctYear = pct != null && years >= 0.2 ? pct / years : null; // по одному месяцу год не предсказать
       block.push(h("div", { class: "kpis" },
@@ -3385,8 +3397,8 @@ async function start() {
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Изменение"), h("div", { class: "v num " + (dNet < 0 ? "neg" : "pos") }, `${dNet >= 0 ? "+" : "−"}${fmtMoney(Math.abs(dNet), base, 0)}`), pct != null && h("div", { class: "d " + (dNet < 0 ? "neg" : "pos") }, pct1(pct))),
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "В пересчёте на год"), h("div", { class: "v num " + (pctYear != null && pctYear < st.inflation ? "neg" : "pos") }, pctYear != null ? pct1(pctYear) : "—"), h("div", { class: "d muted" }, pctYear != null ? `инфляция ${fmtNum(st.inflation)}%` : "видно в отчёте за квартал и год"))));
       block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Откуда изменение")),
-        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Сбережения (доходы − расходы)"), h("b", { class: "num " + (saved < 0 ? "neg" : "pos") }, `${saved >= 0 ? "+" : "−"}${fmtMoney(Math.abs(saved), base, 0)}`)),
-        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Переоценка (цены, курс, неучтённое)"), h("b", { class: "num " + (reval < 0 ? "neg" : "pos") }, `${reval >= 0 ? "+" : "−"}${fmtMoney(Math.abs(reval), base, 0)}`)),
+        h("div", tapRow(() => drillType(null, { from: r.from, to: endDate }, r.label)), h("div", { class: "grow" }, "Сбережения (доходы − расходы)"), h("b", { class: "num " + (saved < 0 ? "neg" : "pos") }, `${saved >= 0 ? "+" : "−"}${fmtMoney(Math.abs(saved), base, 0)}`), arrow()),
+        h("div", tapRow(() => openReval(moves, ctx, reval)), h("div", { class: "grow" }, "Переоценка (цены, курс, неучтённое)"), h("b", { class: "num " + (reval < 0 ? "neg" : "pos") }, `${reval >= 0 ? "+" : "−"}${fmtMoney(Math.abs(reval), base, 0)}`), arrow()),
         h("p", { class: "muted small-text", style: "margin:6px 0 0" }, `Доходы ${fmtMoney(inc, base, 0)}, расходы ${fmtMoney(exp, base, 0)}.`)));
       // по видам
       const cats = [["Деньги на счетах", startSt.money, endSt.money, false], ...Object.keys(ASSET_CATS).map((k) => [ASSET_CATS[k], (startSt.byCat || {})[k] || 0, (endSt.byCat || {})[k] || 0, false]), ["Долги", startSt.debt, endSt.debt, true]]
@@ -3394,19 +3406,16 @@ async function start() {
       const into = [], outOf = [];
       for (const [nm, a, b, isDebt] of cats) { const d = b - a; if (Math.abs(d) < 1) continue; const good = isDebt ? d < 0 : d > 0; (good ? into : outOf).push([isDebt ? (d < 0 ? "Погашено долгов" : "Новые долги") : nm, Math.abs(d)]); }
       block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "По видам активов")),
-        cats.map(([nm, a, b, isDebt]) => { const d = b - a; return h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, nm),
+        cats.map(([nm, a, b, isDebt]) => { const d = b - a; return h("div", tapRow(() => openCat(nm)), h("div", { class: "grow" }, nm),
           h("span", { class: "num muted", style: "margin-right:10px" }, fmtMoney(b, base, 0)),
-          h("b", { class: "num " + (Math.abs(d) < 1 ? "muted" : (isDebt ? d < 0 : d > 0) ? "pos" : "neg"), style: "min-width:90px;text-align:right" }, Math.abs(d) < 1 ? "0" : `${d > 0 ? "+" : "−"}${fmtMoney(Math.abs(d), base, 0)}`)); })));
+          h("b", { class: "num " + (Math.abs(d) < 1 ? "muted" : (isDebt ? d < 0 : d > 0) ? "pos" : "neg"), style: "min-width:90px;text-align:right" }, Math.abs(d) < 1 ? "0" : `${d > 0 ? "+" : "−"}${fmtMoney(Math.abs(d), base, 0)}`), arrow()); })));
       block.push(h("div", { class: "grid2 stack", style: "margin-bottom:12px" },
-        h("div", { class: "card", style: "margin:0" }, h("h2", {}, "⬆️ Куда вложилось"), into.length ? into.map(([nm, v]) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis" }, nm), h("span", { class: "num pos" }, "+" + fmtMoney(v, base, 0)))) : h("div", { class: "muted small-text" }, "—")),
-        h("div", { class: "card", style: "margin:0" }, h("h2", {}, "⬇️ Что уменьшилось"), outOf.length ? outOf.map(([nm, v]) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis" }, nm), h("span", { class: "num neg" }, "−" + fmtMoney(v, base, 0)))) : h("div", { class: "muted small-text" }, "—"))));
+        h("div", { class: "card", style: "margin:0" }, h("h2", {}, "⬆️ Куда вложилось"), into.length ? into.map(([nm, v]) => h("div", tapRow(() => openCat(nm)), h("div", { class: "grow ellipsis" }, nm), h("span", { class: "num pos" }, "+" + fmtMoney(v, base, 0)), arrow())) : h("div", { class: "muted small-text" }, "—")),
+        h("div", { class: "card", style: "margin:0" }, h("h2", {}, "⬇️ Что уменьшилось"), outOf.length ? outOf.map(([nm, v]) => h("div", tapRow(() => openCat(nm)), h("div", { class: "grow ellipsis" }, nm), h("span", { class: "num neg" }, "−" + fmtMoney(v, base, 0)), arrow())) : h("div", { class: "muted small-text" }, "—"))));
       // по позициям
-      const sMap = Object.fromEntries((startSt.items || []).map((i) => [i.s + ":" + i.id, i]));
-      const moves = (endSt.items || []).filter((i) => i.s !== "liabilities").map((i) => { const a = sMap[i.s + ":" + i.id]; return { n: i.n, d: i.v - (a ? a.v : 0), isNew: !a }; })
-        .concat((startSt.items || []).filter((i) => i.s !== "liabilities" && !(endSt.items || []).some((e) => e.s === i.s && e.id === i.id)).map((i) => ({ n: i.n, d: -i.v, gone: true })))
-        .filter((m) => Math.abs(m.d) >= 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 10);
-      if (moves.length) block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Что изменилось сильнее всего")),
-        moves.map((m) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis" }, m.n + (m.isNew ? " · новый" : m.gone ? " · выбыл" : "")), h("b", { class: "num " + (m.d < 0 ? "neg" : "pos") }, `${m.d > 0 ? "+" : "−"}${fmtMoney(Math.abs(m.d), base, 0)}`)))));
+      const topMoves = moves.filter((m) => m.s !== "liabilities" && Math.abs(m.d) >= 1).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 10);
+      if (topMoves.length) block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Что изменилось сильнее всего")),
+        topMoves.map((m) => h("div", tapRow(() => openMove(m, ctx)), h("div", { class: "grow ellipsis" }, m.n + (m.isNew ? " · новый" : m.gone ? " · выбыл" : "")), h("b", { class: "num " + (m.d < 0 ? "neg" : "pos") }, `${m.d > 0 ? "+" : "−"}${fmtMoney(Math.abs(m.d), base, 0)}`), arrow()))));
     } else {
       block.push(h("div", { class: "card" },
         h("p", { class: "muted small-text", style: "margin:0" }, firstSnap ? `История капитала ведётся с ${fmtDay(firstSnap.at)}. Изменение за этот период появится, когда будет состояние на его начало.` : "История капитала начнётся сегодня: приложение каждый месяц запоминает стоимость всех активов и долгов."),
@@ -3419,7 +3428,7 @@ async function start() {
     block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Что принесли активы")),
       h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Доходы от активов"), h("b", { class: "num pos" }, "+" + fmtMoney(aInc, base, 0))),
       h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Расходы на содержание"), h("b", { class: "num neg" }, "−" + fmtMoney(aCost, base, 0))),
-      top.slice(0, 8).map((x) => h("div", { class: "row small-text", style: "margin:4px 0" }, h("div", { class: "grow ellipsis muted" }, x.name), h("span", { class: "num" }, `${x.incL - x.costL >= 0 ? "+" : "−"}${fmtMoney(Math.abs(x.incL - x.costL), base, 0)}`))),
+      top.slice(0, 8).map((x) => h("div", { class: "row small-text tap", style: "padding:6px 0", onclick: () => openPerfSheet(x) }, h("div", { class: "grow ellipsis muted" }, x.name), h("span", { class: "num" }, `${x.incL - x.costL >= 0 ? "+" : "−"}${fmtMoney(Math.abs(x.incL - x.costL), base, 0)}`))),
       !top.length && h("p", { class: "muted small-text", style: "margin:4px 0 0" }, "В операциях этого периода активы не выбраны. Указывайте «Доход от какого актива?» — и здесь будет видно, что приносит доход.")));
     const dSold = remontDeals().filter((x) => x.st === "sold" && x.sd >= r.from && x.sd <= endDate);
     if (dSold.length) block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "🏠 Сделки за период")),
@@ -3431,8 +3440,8 @@ async function start() {
     if (plan) {
       const pI = sum(Object.values(planConv(plan, plan.income))), pE = sum(Object.values(planConv(plan, plan.expense)));
       block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Исполнение бюджета")),
-        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Доходы"), h("span", { class: "num" }, `${fmtMoney(inc, base, 0)} из ${fmtMoney(pI, base, 0)} (${pI ? Math.round(inc / pI * 100) : 0}%)`)),
-        h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Расходы"), h("span", { class: "num" + (exp > pE ? " neg" : "") }, `${fmtMoney(exp, base, 0)} из ${fmtMoney(pE, base, 0)} (${pE ? Math.round(exp / pE * 100) : 0}%)`)),
+        h("div", { class: "row small-text tap", style: "padding:6px 0", onclick: () => drillType("income", { from: r.from, to: endDate }, r.label) }, h("div", { class: "grow" }, "Доходы"), h("span", { class: "num" }, `${fmtMoney(inc, base, 0)} из ${fmtMoney(pI, base, 0)} (${pI ? Math.round(inc / pI * 100) : 0}%)`)),
+        h("div", { class: "row small-text tap", style: "padding:6px 0", onclick: () => drillType("expense", { from: r.from, to: endDate }, r.label) }, h("div", { class: "grow" }, "Расходы"), h("span", { class: "num" + (exp > pE ? " neg" : "") }, `${fmtMoney(exp, base, 0)} из ${fmtMoney(pE, base, 0)} (${pE ? Math.round(exp / pE * 100) : 0}%)`)),
         h("div", { class: "row small-text", style: "margin:5px 0" }, h("div", { class: "grow" }, "Отложено"), h("span", { class: "num" }, `${fmtMoney(saved, base, 0)} из ${fmtMoney(pI - pE, base, 0)}`))));
     }
     if (S.targets.length) block.push(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Цели по капиталу")),
@@ -3592,10 +3601,10 @@ async function start() {
         const sub = !started ? "" : type === "expense"
           ? (pl ? (over ? `перерасход ${fmtMoney(fa - pl, base, 0)}` : `осталось ${fmtMoney(pl - fa, base, 0)}`) : "не было в плане")
           : (pl ? (fa >= pl ? "план выполнен ✓" : `ещё ${fmtMoney(pl - fa, base, 0)}`) : "не было в плане");
-        return h("div", { class: "item" },
+        return h("div", { class: "item" + (fa ? " tap" : ""), onclick: () => fa && drillCat(type, c, { from: info.from, to: ended ? info.to : t0 }, info.label) },
           h("div", { class: "row" }, h("div", { class: "ico" }, catIcon(c) || "•"),
             h("div", { class: "grow", style: "min-width:0" },
-              h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, c), h("span", { class: "num" }, started ? `${fmtMoney(fa, base, 0)} из ${fmtMoney(pl, base, 0)}` : fmtMoney(pl, base, 0))),
+              h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, c), h("span", { class: "num" }, started ? `${fmtMoney(fa, base, 0)} из ${fmtMoney(pl, base, 0)}` : fmtMoney(pl, base, 0)), fa > 0 && h("span", { class: "go no-print" }, "›")),
               sub && h("div", { class: "small-text " + (over || (!pl && type === "expense") ? "neg" : "muted") }, sub),
               started && pl > 0 && h("div", { class: over ? "bar over" : fa > pl * 0.85 && type === "expense" ? "bar warn" : "bar" }, h("span", { style: `width:${Math.max(2, Math.min(100, fa / pl * 100))}%` })))));
       });
@@ -3996,7 +4005,11 @@ async function start() {
   }
 
   // ---------- модальное окно с формой ----------
-  function closeModal() { setKids(modalRoot); document.body.style.overflow = ""; }
+  function closeModal() {
+    setKids(modalRoot); document.body.style.overflow = "";
+    // операцию открыли из расшифровки суммы — возвращаемся в неё (уже с новыми данными)
+    if (drillBack) { const f = drillBack; drillBack = null; setTimeout(() => { if (!modalRoot.firstChild && !S.locked) f(); }, 150); }
+  }
   function openForm(section, item, preset) {
     const spec = section === "accounts" ? F_ACCOUNT : section === "assets" ? F_ASSET : F_LIAB;
     const defaults = section === "accounts" ? { type: "card" } : section === "assets" ? { category: "realty" } : { kind: "loan" };
@@ -4509,21 +4522,159 @@ async function start() {
     const good = upIsGood ? p >= 0 : p <= 0;
     return h("div", { class: "d " + (Math.abs(p) < 0.5 ? "muted" : good ? "pos" : "neg") }, `${p > 0 ? "▲" : p < 0 ? "▼" : ""} ${Math.abs(Math.round(p))}% к прошлому периоду`);
   }
-  function catRows(entries, total, prevMap, limitMap) {
+  // ---------- расшифровка суммы: из чего она сложилась ----------
+  let drillBack = null;
+  const signed = (t) => (t.type === "income" ? 1 : t.type === "expense" ? -1 : 0) * (toBase(t.amount, t.currency) || 0);
+  const catOf = (t) => t.category || "Без категории";
+  // операции по получателю (или источнику): «Magnum», «Яндекс Такси»…
+  function groupTx(list, by) {
+    const m = new Map();
+    for (const t of list) {
+      const note = String(t.note || "").trim();
+      const k = t.type + "|" + (by === "cat" ? catOf(t) : merchantKey(note) || note.toLowerCase());
+      let g = m.get(k);
+      if (!g) m.set(k, g = { key: k, name: by === "cat" ? catOf(t) : note || "Без описания", ico: catIcon(t.category), v: 0, n: 0, type: t.type });
+      if (by !== "cat" && note && note.length < g.name.length) g.name = note;
+      g.v += Math.abs(signed(t)); g.n++;
+    }
+    return [...m.values()].sort((a, b) => b.v - a.v);
+  }
+  const inGroup = (key, by) => (t) => t.type + "|" + (by === "cat" ? catOf(t) : merchantKey(t.note) || String(t.note || "").trim().toLowerCase()) === key;
+  const opsWord = (n) => `${n} ${plural(n, "операция", "операции", "операций")}`;
+  function openSheet(...kids) {
+    const sheet = h("div", { class: "sheet" }, kids);
+    const overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === overlay) closeModal(); } }, sheet);
+    setKids(modalRoot, overlay);
+    document.body.style.overflow = "hidden";
+  }
+  function drillHead(title, back) {
+    return h("div", { class: "sheet-head" }, back && h("button", { type: "button", class: "x", style: "margin-right:8px", "aria-label": "Назад", onclick: back }, "‹"),
+      h("h2", { class: "grow" }, title), h("button", { type: "button", class: "x", onclick: closeModal, "aria-label": "Закрыть" }, "×"));
+  }
+  // spec: { title, sub, pick: () => операции, back: spec }
+  function openDrill(spec) {
+    const base = baseCur(), list = (spec.pick() || []).filter((t) => t.type !== "transfer" || spec.all);
+    const money = list.filter((t) => t.type !== "transfer");
+    const inc = sumTx(list, "income"), exp = sumTx(list, "expense"), mixed = inc > 0 && exp > 0, onlyInc = !exp && inc > 0;
+    const nCat = new Set(money.map((t) => t.type + catOf(t))).size, nWho = groupTx(money, "who").length;
+    const modes = [nCat > 1 && ["cat", "По категориям"], nWho > 1 && ["who", onlyInc ? "Откуда" : "Куда"], ["ops", "Операции"]].filter(Boolean);
+    if (!modes.some((m) => m[0] === spec.mode)) spec.mode = modes[0][0];
+    const reopen = () => openDrill(spec);
+    const seg = modes.length > 1 && h("div", { class: "seg" }, modes.map(([k, t]) => h("button", { type: "button", class: spec.mode === k ? "on" : "", onclick: () => { spec.mode = k; reopen(); } }, t)));
+    let body;
+    if (!list.length) body = h("div", { class: "empty" }, "Операций нет");
+    else if (spec.mode === "ops") {
+      const sorted = list.slice().sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)), show = spec.show || 50;
+      let day = "";
+      body = h("div", {}, sorted.slice(0, show).map((t) => {
+        const head = t.date !== day && h("div", { class: "day-head" }, h("span", {}, dayLabel(t.date)));
+        day = t.date;
+        const row = txRow(t);
+        row.addEventListener("click", () => { drillBack = reopen; }, true);
+        return [head, row];
+      }), sorted.length > show && h("button", { type: "button", class: "ghost block", onclick: () => { spec.show = show + 100; reopen(); } }, `Показать ещё (${sorted.length - show})`));
+    } else {
+      const by = spec.mode, tot = { income: inc || 1, expense: exp || 1 };
+      body = h("div", {}, groupTx(money, by).map((g) => {
+        const p = g.v / tot[g.type] * 100;
+        return h("div", { class: "item tap", onclick: () => openDrill({ title: g.name, sub: spec.sub, pick: () => (spec.pick() || []).filter(inGroup(g.key, by)), back: spec }) },
+          h("div", { class: "row" }, h("div", { class: "ico" }, g.ico || "•"), h("div", { class: "grow", style: "min-width:0" },
+            h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, g.name), h("b", { class: "num" + (mixed ? (g.type === "income" ? " pos" : " neg") : "") }, (mixed ? (g.type === "income" ? "+" : "−") : "") + fmtMoney(g.v, base, 0)), h("span", { class: "go" }, "›")),
+            h("div", { class: "row muted small-text" }, h("div", { class: "grow" }, opsWord(g.n)), h("div", {}, Math.round(p) + "%")),
+            h("div", { class: "bar" }, h("span", { style: `width:${Math.max(2, p)}%` })))));
+      }));
+    }
+    openSheet(drillHead(spec.title, spec.back && (() => openDrill(spec.back))),
+      h("div", { style: "font-size:24px;font-weight:700", class: "num" }, mixed ? `${inc - exp >= 0 ? "+" : "−"}${fmtMoney(Math.abs(inc - exp), base, 0)}` : fmtMoney(inc || exp, base, 0)),
+      h("p", { class: "muted small-text", style: "margin:2px 0 10px" }, [spec.sub, opsWord(list.length), mixed ? `доходы ${fmtMoney(inc, base, 0)}, расходы ${fmtMoney(exp, base, 0)}` : ""].filter(Boolean).join(" · ")),
+      seg, body);
+  }
+  // готовая расшифровка категории за период
+  const drillCat = (type, c, r, label) => openDrill({ title: c, sub: label, pick: () => (txRange(r.from, r.to) || []).filter((t) => t.type === type && catOf(t) === c) });
+  const drillType = (type, r, label) => openDrill({ title: type === "income" ? "Доходы" : type === "expense" ? "Расходы" : "Доходы и расходы", sub: label, pick: () => (txRange(r.from, r.to) || []).filter((t) => type ? t.type === type : t.type !== "transfer") });
+  // коротко под суммой категории: на что именно ушло
+  function whoLine(list, type, c) {
+    const gs = groupTx(list.filter((t) => t.type === type && catOf(t) === c), "who");
+    if (!gs.length || (gs.length === 1 && gs[0].name === "Без описания")) return null;
+    const f = (g) => `${g.name.slice(0, 28)} ${fmtMoney(g.v, baseCur(), 0)}`;
+    return [h("div", { class: "muted small-text no-print", style: "margin-top:4px" }, gs.slice(0, 3).map(f).join(" · ") + (gs.length > 3 ? ` · ещё ${gs.length - 3}` : "")),
+      h("div", { class: "print-only small-text", style: "margin-top:4px" }, gs.map((g) => h("div", { class: "row" }, h("div", { class: "grow" }, `${g.name} (${g.n})`), h("span", { class: "num" }, fmtMoney(g.v, baseCur(), 0)))))];
+  }
+
+  // ---------- расшифровка изменения капитала ----------
+  // влияние операции на остатки, как его видит человек (в том числе операций из выписок)
+  function rawEffects(t) {
+    const out = [], v = (n, cur) => toBase(n, cur) || 0;
+    if (t.type === "expense" && t.accountId) out.push(["accounts:" + t.accountId, -v(t.amount || 0, t.currency)]);
+    if (t.type === "income" && t.accountId) out.push(["accounts:" + t.accountId, v(t.amount || 0, t.currency)]);
+    if (t.type === "transfer") {
+      if (t.accountId) out.push(["accounts:" + t.accountId, -v(t.amount || 0, t.currency)]);
+      const to = S.data.accounts.find((a) => a.id === t.toAccountId);
+      if (t.toAccountId) out.push(["accounts:" + t.toAccountId, t.toAmount != null ? v(t.toAmount, to ? to.currency : t.currency) : v(t.amount || 0, t.currency)]);
+    }
+    for (const [id, d, sec] of txEffects(t)) if (sec) { const it = S.data[sec].find((x) => x.id === id); out.push([sec + ":" + id, v(d, it ? it.currency : t.currency)]); }
+    return out;
+  }
+  const chg = (d, base) => `${d >= 0 ? "+" : "−"}${fmtMoney(Math.abs(d), base, 0)}`;
+  // позиции «было → стало» между двумя состояниями
+  function capMoves(a, b) {
+    const A = Object.fromEntries((a.items || []).map((i) => [i.s + ":" + i.id, i])), B = Object.fromEntries((b.items || []).map((i) => [i.s + ":" + i.id, i]));
+    return [...new Set([...Object.keys(A), ...Object.keys(B)])].map((k) => { const x = A[k], y = B[k], i = y || x; return { key: k, s: i.s, id: i.id, n: i.n, c: i.c, a: x ? x.v : 0, b: y ? y.v : 0, d: (y ? y.v : 0) - (x ? x.v : 0), isNew: !x, gone: !y }; });
+  }
+  // ctx: { from, to, label } — операции строго после начального состояния
+  const ctxTx = (ctx) => (txRange(ctx.rFrom, ctx.rTo) || []).filter((t) => t.date > ctx.from && t.date <= ctx.to);
+  function openMoves(title, rows, ctx, back) {
+    const base = baseCur(), tot = sum(rows.map((m) => m.d)), again = () => openMoves(title, rows, ctx, back);
+    const list = rows.slice().sort((x, y) => Math.abs(y.d) - Math.abs(x.d) || y.b - x.b);
+    openSheet(drillHead(title, back),
+      h("div", { class: "num", style: "font-size:24px;font-weight:700" }, chg(tot, base)),
+      h("p", { class: "muted small-text", style: "margin:2px 0 10px" }, `${ctx.label} · нажмите на строку, чтобы увидеть причину`),
+      list.length ? list.map((m) => h("div", { class: "item tap", onclick: () => openMove(m, ctx, again) },
+        h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, m.n + (m.isNew ? " · новый" : m.gone ? " · выбыл" : "")), h("b", { class: "num " + (Math.abs(m.d) < 1 ? "muted" : (m.s === "liabilities" ? m.d < 0 : m.d > 0) ? "pos" : "neg") }, Math.abs(m.d) < 1 ? "0" : chg(m.d, base)), h("span", { class: "go" }, "›")),
+        h("div", { class: "muted small-text num" }, `${fmtMoney(m.a, base, 0)} → ${fmtMoney(m.b, base, 0)}`))) : h("div", { class: "empty" }, "Подробностей за этот период нет"));
+  }
+  function openMove(m, ctx, back) {
+    const base = baseCur(), ops = ctxTx(ctx).map((t) => ({ t, v: sum(rawEffects(t).filter((e) => e[0] === m.key).map((e) => e[1])) })).filter((x) => x.v);
+    const byOps = sum(ops.map((x) => x.v)), other = m.d - byOps, again = () => openMove(m, ctx, back);
+    const it = (S.data[m.s] || []).find((x) => x.id === m.id);
+    const line = (a, b, cls) => h("div", { class: "row small-text", style: "margin:6px 0" }, h("div", { class: "grow" }, a), h("b", { class: "num " + (cls || "") }, b));
+    const why = m.isNew ? "Добавлено в приложение" : m.gone ? "Удалено из приложения" : m.s === "accounts" ? "Без операций: правка остатка, курс валюты, незаписанное" : m.s === "liabilities" ? "Без операций: правка остатка долга" : "Изменение цены";
+    openSheet(drillHead(m.n, back),
+      line(`Было на ${fmtDay(ctx.from)}`, fmtMoney(m.a, base, 0)),
+      byOps ? line(`По операциям (${ops.length})`, chg(byOps, base)) : null,
+      Math.abs(other) >= 1 ? line(why, chg(other, base)) : null,
+      line(`Стало на ${fmtDay(ctx.to)}`, fmtMoney(m.b, base, 0)),
+      it && h("button", { type: "button", class: "ghost block small", style: "margin:8px 0", onclick: () => m.s === "liabilities" ? openDebtSheet(it) : openForm(m.s, it) }, m.s === "liabilities" ? "Открыть долг" : m.s === "assets" ? "✏️ Открыть и обновить цену" : "✏️ Открыть счёт"),
+      ops.length > 0 && h("div", {}, ops.sort((x, y) => y.t.date.localeCompare(x.t.date)).slice(0, 100).map((x) => { const row = txRow(x.t); row.addEventListener("click", () => { drillBack = again; }, true); return row; })));
+  }
+  // «Переоценка»: что изменило капитал помимо доходов и расходов
+  function openReval(moves, ctx, reval) {
+    const base = baseCur(), fx = {};
+    for (const t of ctxTx(ctx)) for (const [k, v] of rawEffects(t)) fx[k] = (fx[k] || 0) + v;
+    const rows = moves.map((m) => ({ m, v: (m.s === "liabilities" ? -1 : 1) * (m.d - (fx[m.key] || 0)) })).filter((x) => Math.abs(x.v) >= 1).sort((x, y) => Math.abs(y.v) - Math.abs(x.v));
+    const rest = reval - sum(rows.map((x) => x.v)), again = () => openReval(moves, ctx, reval);
+    openSheet(drillHead("Переоценка"),
+      h("div", { class: "num", style: "font-size:24px;font-weight:700" }, chg(reval, base)),
+      h("p", { class: "muted small-text", style: "margin:2px 0 10px" }, "Что изменило капитал помимо доходов и расходов: цены, курс валют, новые и удалённые позиции, правки остатков."),
+      rows.map((x) => h("div", { class: "item tap", onclick: () => openMove(x.m, ctx, again) }, h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, x.m.n + (x.m.isNew ? " · новый" : x.m.gone ? " · выбыл" : "")), h("b", { class: "num " + (x.v < 0 ? "neg" : "pos") }, chg(x.v, base)), h("span", { class: "go" }, "›")))),
+      Math.abs(rest) >= 1 && h("div", { class: "item" }, h("div", { class: "row" }, h("div", { class: "grow" }, "Прочее", h("div", { class: "muted small-text" }, "операции без счёта, округление, дни до первого снимка")), h("b", { class: "num" }, chg(rest, base)))));
+  }
+
+  function catRows(entries, total, prevMap, limitMap, onOpen, detail) {
     const base = baseCur();
     const max = Math.max(1, ...entries.map((e) => e[1]));
     return entries.map(([c, v]) => {
       const lim = limitMap && limitMap[c];
       const prev = prevMap && prevMap[c];
       const barCls = lim ? (v > lim ? "bar over" : v > lim * 0.85 ? "bar warn" : "bar") : "bar";
-      return h("div", { class: "item" },
+      return h("div", { class: "item" + (onOpen ? " tap" : ""), onclick: onOpen ? () => onOpen(c) : () => {} },
         h("div", { class: "row" }, h("div", { class: "ico" }, catIcon(c) || "•"),
           h("div", { class: "grow" },
-            h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, c), h("b", { class: "num" }, fmtMoney(v, base, 0))),
+            h("div", { class: "row" }, h("div", { class: "grow ellipsis" }, c), h("b", { class: "num" }, fmtMoney(v, base, 0)), onOpen && h("span", { class: "go no-print" }, "›")),
             h("div", { class: "row muted small-text" },
               h("div", { class: "grow" }, lim ? `лимит ${fmtMoney(lim, base, 0)} · ${v > lim ? "превышен на " + fmtMoney(v - lim, base, 0) : "осталось " + fmtMoney(lim - v, base, 0)}` : (prev ? `было ${fmtMoney(prev, base, 0)}` : "")),
               h("div", {}, total ? Math.round(v / total * 100) + "%" : "")),
-            h("div", { class: barCls }, h("span", { style: `width:${Math.max(2, Math.min(100, lim ? v / lim * 100 : v / max * 100))}%` })))));
+            h("div", { class: barCls }, h("span", { style: `width:${Math.max(2, Math.min(100, lim ? v / lim * 100 : v / max * 100))}%` })), detail && detail(c))));
     });
   }
   function txRow(t) {
@@ -4547,11 +4698,11 @@ async function start() {
     const every = Math.ceil(bs.length / 12);
     const base = baseCur();
     return h("div", {},
-      h("div", { class: "chart" }, vals.map((v) => h("div", { class: "col", title: `${fmtDay(v.b.from)}${v.b.to !== v.b.from ? " – " + fmtDay(v.b.to) : ""}\nРасходы: ${fmtMoney(v.e, base, 0)}\nДоходы: ${fmtMoney(v.i, base, 0)}` },
+      h("div", { class: "chart" }, vals.map((v) => h("div", { class: "col tap", onclick: () => (v.e || v.i) && drillType(null, v.b, v.b.from === v.b.to ? dayWord(v.b.from) : `${fmtDay(v.b.from)} – ${fmtDay(v.b.to)}`), title: `${fmtDay(v.b.from)}${v.b.to !== v.b.from ? " – " + fmtDay(v.b.to) : ""}\nРасходы: ${fmtMoney(v.e, base, 0)}\nДоходы: ${fmtMoney(v.i, base, 0)}` },
         h("div", { class: "b", style: `height:${v.i / max * 100}%;background:#8fc9a8` }),
         h("div", { class: "b", style: `height:${v.e / max * 100}%;background:var(--brand-2)` })))),
       h("div", { class: "chart-x" }, vals.map((v, i) => h("div", {}, i % every === 0 ? v.b.label : ""))),
-      h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:var(--brand-2)" }), "Расходы"), h("span", {}, h("i", { style: "background:#8fc9a8" }), "Доходы")));
+      h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:var(--brand-2)" }), "Расходы"), h("span", {}, h("i", { style: "background:#8fc9a8" }), "Доходы"), h("span", { class: "no-print" }, "нажмите на столбец")));
   }
 
   function monthCard() {
@@ -4569,7 +4720,7 @@ async function start() {
         h("div", { class: "small-text", style: "margin-top:5px" }, m.left < 0 ? h("b", { class: "neg" }, `Перерасход плана: ${fmtMoney(-m.left, base, 0)}`)
           : ["Можно ещё ", h("b", { class: "num" }, fmtMoney(m.left, base, 0)), ` — это ${fmtMoney(m.perDay, base, 0)} в день`])),
       h("div", { class: "muted small-text", style: "margin-top:6px" }, `Сегодня потрачено: ${fmtMoney(todayExp, base, 0)}`),
-      m.cats.length > 0 && h("div", { style: "margin-top:6px" }, m.cats.slice(0, 3).map(([c, v]) => h("div", { class: "row small-text", style: "margin-top:4px" }, h("span", {}, catIcon(c) || "•"), h("div", { class: "grow" }, c), h("span", { class: "num" }, fmtMoney(v, base, 0))))),
+      m.cats.length > 0 && h("div", { style: "margin-top:6px" }, m.cats.slice(0, 3).map(([c, v]) => h("div", { class: "row small-text tap", style: "padding:4px 0", onclick: (e) => { e.stopPropagation(); drillCat("expense", c, m.r, m.r.label); } }, h("span", {}, catIcon(c) || "•"), h("div", { class: "grow" }, c), h("span", { class: "num" }, fmtMoney(v, base, 0)), h("span", { class: "go" }, "›")))),
       !m.list.length && h("div", { class: "muted small-text", style: "margin-top:6px" }, "Пока нет операций за этот месяц. Нажмите «➖ Расход» или «➕ Доход» вверху."));
   }
 
@@ -4645,7 +4796,7 @@ async function start() {
           h("div", { class: "row small-text muted" }, h("div", { class: "grow" }, `Потрачено ${fmtMoney(spentLimited, base, 0)} из ${fmtMoney(limTotal, base, 0)}`),
             limTotal > spentLimited && h("div", {}, `≈ ${fmtMoney((limTotal - spentLimited) / daysLeft, base, 0)} в день`)),
           h("div", { class: spentLimited > limTotal ? "bar over" : spentLimited > limTotal * 0.85 ? "bar warn" : "bar" }, h("span", { style: `width:${Math.min(100, spentLimited / limTotal * 100)}%` })),
-          fold("limits", `По категориям: ${limCats.length}`, catRows(limCats, 0, null, limits))
+          fold("limits", `По категориям: ${limCats.length}`, catRows(limCats, 0, null, limits, (c) => drillCat("expense", c, mo, mo.label)))
         ] : h("p", { class: "muted small-text", style: "margin:0" }, "Составьте план расходов на месяц — приложение покажет, сколько осталось и где перерасход.")),
       recurringCard(),
       h("div", { class: "seg" }, [["expense", "Расходы"], ["income", "Доходы"], ["all", "Все"]].map(([k, t]) =>
@@ -4722,9 +4873,9 @@ async function start() {
     return [
       header,
       h("div", { class: "kpis" },
-        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Доходы"), h("div", { class: "v num pos" }, fmtMoney(inc, base, 0)), delta(inc, pInc, true)),
-        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Расходы"), h("div", { class: "v num neg" }, fmtMoney(exp, base, 0)), delta(exp, pExp, false)),
-        h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Остаток (доходы − расходы)"), h("div", { class: "v num" + (saved < 0 ? " neg" : "") }, fmtMoney(saved, base, 0)), delta(saved, pSaved, true)),
+        h("div", { class: "kpi tap", onclick: () => drillType("income", r, r.label) }, h("div", { class: "muted small-text" }, "Доходы"), h("div", { class: "v num pos" }, fmtMoney(inc, base, 0)), delta(inc, pInc, true)),
+        h("div", { class: "kpi tap", onclick: () => drillType("expense", r, r.label) }, h("div", { class: "muted small-text" }, "Расходы"), h("div", { class: "v num neg" }, fmtMoney(exp, base, 0)), delta(exp, pExp, false)),
+        h("div", { class: "kpi tap", onclick: () => drillType(null, r, r.label) }, h("div", { class: "muted small-text" }, "Остаток (доходы − расходы)"), h("div", { class: "v num" + (saved < 0 ? " neg" : "") }, fmtMoney(saved, base, 0)), delta(saved, pSaved, true)),
         h("div", { class: "kpi" }, h("div", { class: "muted small-text" }, "Сбережения от дохода"), h("div", { class: "v num" }, rate == null ? "—" : rate + "%"), h("div", { class: "d muted" }, `в среднем ${fmtMoney(exp / days, base, 0)} расходов в день`))),
       rPlan && h("div", { class: "card tap", onclick: () => { S.tab = "plan"; S.planTab = "budget"; S.planKind = R.kind; S.planSel = rPlanId; render(); window.scrollTo(0, 0); } },
         h("div", { class: "card-head" }, h("h2", {}, "План и факт"), h("span", { class: "muted small-text" }, "подробно →")),
@@ -4733,15 +4884,15 @@ async function start() {
       h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Динамика")), barChart(list, r.from, r.to)),
       h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Куда уходят деньги"), h("span", { class: "muted small-text num" }, fmtMoney(exp, base, 0))),
-        expCats.length ? catRows(expCats, exp, prevExpMap, rLim) : h("div", { class: "empty" }, "Расходов за этот период нет")),
+        expCats.length ? catRows(expCats, exp, prevExpMap, rLim, (c) => drillCat("expense", c, r, r.label), (c) => whoLine(list, "expense", c)) : h("div", { class: "empty" }, "Расходов за этот период нет")),
       growth.length > 0 && h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Выросли больше всего")),
-        growth.map(([c, v]) => h("div", { class: "row small-text", style: "margin-top:6px" }, h("span", {}, catIcon(c) || "•"), h("div", { class: "grow" }, c), h("span", { class: "num neg" }, "+" + fmtMoney(v, base, 0))))),
+        growth.map(([c, v]) => h("div", { class: "row small-text tap", style: "padding:6px 0", onclick: () => drillCat("expense", c, r, r.label) }, h("span", {}, catIcon(c) || "•"), h("div", { class: "grow" }, c), h("span", { class: "num neg" }, "+" + fmtMoney(v, base, 0)), h("span", { class: "go no-print" }, "›")))),
       biggest.length > 0 && h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Самые крупные расходы")), biggest.map((x) => txRow(x.t))),
       h("div", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "Источники дохода"), h("span", { class: "muted small-text num" }, fmtMoney(inc, base, 0))),
-        incCats.length ? catRows(incCats, inc, Object.fromEntries(byCategory(prevList, "income")), null) : h("div", { class: "empty" }, "Доходов за этот период нет")),
+        incCats.length ? catRows(incCats, inc, Object.fromEntries(byCategory(prevList, "income")), null, (c) => drillCat("income", c, r, r.label), (c) => whoLine(list, "income", c)) : h("div", { class: "empty" }, "Доходов за этот период нет")),
       h("button", { class: "ghost block", style: "margin-bottom:12px", disabled: !list.length, onclick: exportCsv }, `Скачать операции для Excel (${list.length})`),
       h("p", { class: "muted small-text center" }, `Сравнение с периодом ${fmtDay(r.prevFrom)} – ${fmtDay(r.prevTo)}. Суммы в других валютах пересчитаны в ${base} по текущему курсу.`)
     ];
